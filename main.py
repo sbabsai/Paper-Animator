@@ -1,139 +1,135 @@
 #!/usr/bin/env python3
-"""
-Paper Animator - PDF to Video Converter
+"""Paper Animator - Convert PDF text occurrences into animated videos."""
 
-A tool to convert PDF text into animated videos with visual effects.
-Supports text highlighting, chromatic aberration, paper texture, and various blur effects.
-
-Usage:
-    python main.py
-
-Author: Your Name
-Version: 2.0.0
-"""
-
-import sys
-import customtkinter as ctk
-from tkinter import messagebox
+import argparse
+import logging
 import os
+import sys
+from typing import List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from gui_controller import GUIController
 
-
-def check_dependencies():
-    """Check if all required dependencies are available"""
-    required_modules = [
-        ('fitz', 'PyMuPDF'),
-        ('numpy', 'NumPy'),
-        ('PIL', 'Pillow'),
-        ('moviepy', 'MoviePy'),
-        ('pygame', 'Pygame'),
-        ('customtkinter', 'CustomTkinter')
+def check_dependencies(require_gui: bool = True) -> List[str]:
+    """Return display names of missing required Python packages."""
+    required = [
+        ("pymupdf", "PyMuPDF"),
+        ("numpy", "NumPy"),
+        ("PIL", "Pillow"),
+        ("moviepy", "MoviePy"),
     ]
-    
-    missing_modules = []
-    
-    for module, display_name in required_modules:
+    if require_gui:
+        required.append(("customtkinter", "CustomTkinter"))
+
+    missing = []
+    for module, display_name in required:
         try:
             __import__(module)
         except ImportError:
-            missing_modules.append(display_name)
-    
-    if missing_modules:
-        error_msg = (
-            "Missing required dependencies:\n\n" +
-            "\n".join(f"• {module}" for module in missing_modules) + 
-            "\n\nPlease install missing modules using:\n" +
-            "pip install " + " ".join([
-                "PyMuPDF", "numpy", "Pillow", "moviepy", "pygame", "customtkinter"
-            ])
-        )
-        print(error_msg)
-        return False
-    
-    return True
+            missing.append(display_name)
+    return missing
 
 
-def setup_logging():
-    """Setup basic logging configuration"""
-    import logging
-    
+def setup_logging(debug: bool = False) -> logging.Logger:
+    level = logging.DEBUG if debug else logging.INFO
     logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(levelname)s - %(message)s',
-        handlers=[
-            logging.StreamHandler(sys.stdout)
-        ]
+        level=level,
+        format="%(asctime)s - %(levelname)s - %(message)s",
+        handlers=[logging.StreamHandler(sys.stdout)],
     )
-    
     return logging.getLogger(__name__)
 
 
-def main():
-    """Main entry point for the application"""
-    logger = setup_logging()
-    
-    # Check for CLI mode
-    if len(sys.argv) > 1 and sys.argv[1] in ['--cli', '-c', 'cli']:
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="paper-animator",
+        description="Highlight searched text across PDFs and render an animated MP4 video.",
+    )
+    parser.add_argument("mode", nargs="?", choices=["cli"], help="Optional 'cli' alias for --cli")
+    parser.add_argument("-c", "--cli", action="store_true", help="Run in command-line mode")
+    parser.add_argument("--debug", action="store_true", help="Enable verbose debug logging")
+    parser.add_argument("--pdf", nargs="+", help="Input PDF file(s) for CLI mode")
+    parser.add_argument("--text", help="Text to search and highlight in CLI mode")
+    parser.add_argument("-o", "--output", help="Output MP4 path in CLI mode")
+    parser.add_argument("--wps", type=float, help="Words/frames per second")
+    parser.add_argument("--orientation", choices=["16:9", "9:16"], help="Video aspect ratio")
+    parser.add_argument("--dark", action="store_true", default=None, help="Enable dark theme")
+    parser.add_argument("--no-highlight", action="store_true", default=False, help="Disable text highlight")
+    parser.add_argument("--chromatic", action="store_true", default=None, help="Enable chromatic aberration")
+    parser.add_argument("--paper", action="store_true", default=None, help="Enable paper grain texture")
+    parser.add_argument(
+        "--blur",
+        choices=["None", "Gaussian", "Vertical", "Radial (Center Clear)"],
+        help="Blur effect type",
+    )
+    parser.add_argument("--blur-intensity", choices=["Low", "Medium", "High"], help="Blur intensity")
+    parser.add_argument("--highlight-size", type=float, help="Highlight size multiplier")
+    parser.add_argument("--audio", help="Optional audio file played on each transition")
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    logger = setup_logging(debug=args.debug)
+
+    cli_requested = args.cli or args.mode == "cli" or args.pdf is not None
+    missing = check_dependencies(require_gui=not cli_requested)
+    if missing:
+        print("Missing required dependencies:", ", ".join(missing))
+        print("Install them with: pip install -r requirements.txt")
+        return 1
+
+    if cli_requested:
         from cli_mode import run_cli_mode
-        run_cli_mode()
-        input("\nPress Enter to exit...")
-        return
-    
-    if not check_dependencies():
-        input("Press Enter to exit...")
-        sys.exit(1)
-    
+
+        overrides = {
+            "wps": args.wps,
+            "orientation": args.orientation,
+            "dark_theme": args.dark,
+            "highlight": False if args.no_highlight else None,
+            "chromatic": args.chromatic,
+            "paper": args.paper,
+            "blur_type": args.blur,
+            "blur_intensity": args.blur_intensity,
+            "size_multiplier": args.highlight_size,
+            "audio_path": args.audio,
+        }
+        return run_cli_mode(
+            pdf_paths=args.pdf,
+            search_text=args.text,
+            output_path=args.output,
+            overrides=overrides,
+        )
+
+    import customtkinter as ctk
+    from tkinter import messagebox
+    from gui_controller import GUIController
+
     try:
         root = ctk.CTk()
-        
-        try:
-            pass
-        except:
-            pass
-        
         app = GUIController(root)
-        
+
         def on_closing():
-            """Handle application closing"""
-            try:
-                app.save_current_settings()
-            except:
-                pass
-            
-            try:
-                app.animation_running = False
-            except:
-                pass
-            
-            try:
-                import pygame
-                pygame.mixer.quit()
-            except:
-                pass
-            
+            app.shutdown()
             root.destroy()
-        
+
         root.protocol("WM_DELETE_WINDOW", on_closing)
-        
         logger.info("Starting Paper Animator...")
         root.mainloop()
-        
+        return 0
     except KeyboardInterrupt:
         logger.info("Application interrupted by user")
+        return 0
     except Exception as e:
-        error_msg = f"An unexpected error occurred: {str(e)}"
-        logger.error(error_msg)
-        
+        error_msg = f"An unexpected error occurred: {e}"
+        logger.exception(error_msg)
         try:
             messagebox.showerror("Application Error", error_msg)
-        except:
-            print(error_msg)
-        
-        sys.exit(1)
+        except Exception:
+            print(error_msg, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

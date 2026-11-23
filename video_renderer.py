@@ -1,126 +1,94 @@
-import numpy as np
-from PIL import Image
-from moviepy import ImageSequenceClip, AudioFileClip, concatenate_audioclips, AudioClip
+import logging
 import os
+from typing import List, Optional
+
+import numpy as np
+from moviepy import AudioClip, AudioFileClip, ImageSequenceClip, concatenate_audioclips
+from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 
 class VideoRenderer:
-    """Handles video rendering and audio integration"""
-    
-    def __init__(self):
-        pass
-    
-    def save_video(self, frames: list, output_path: str, audio_path: str = None, 
-                   wps: float = 1.5, fps: int = 24) -> bool:
-        """
-        Save frames as a video with optional audio
-        
-        Args:
-            frames: List of PIL Images to render as video
-            output_path: Path where to save the video
-            audio_path: Optional path to audio file
-            wps: Words per second (controls timing)
-            fps: Frames per second for output video
-            
-        Returns:
-            True if successful, False otherwise
-        """
+    """Renders processed PIL frames and optional per-frame audio into an MP4 video."""
+
+    def save_video(
+        self,
+        frames: List[Image.Image],
+        output_path: str,
+        audio_path: Optional[str] = None,
+        wps: float = 1.5,
+        fps: int = 24,
+    ) -> bool:
+        """Save frames as an H.264 MP4 video with optional synced transition audio."""
         if not frames:
+            logger.warning("No frames provided to VideoRenderer.save_video")
             return False
-        
+
+        if wps <= 0:
+            raise ValueError(f"wps must be positive, got {wps}")
+
         duration_per_clip = 1.0 / wps
         total_clips = len(frames)
-        print(f"Saving Video: {total_clips} frames. WPS: {wps}. Duration per frame: {duration_per_clip}s")
+        logger.info(
+            "Rendering %d frames at %.2f wps (%.3fs/frame) to %s",
+            total_clips,
+            wps,
+            duration_per_clip,
+            output_path,
+        )
 
-        numpy_frames = [np.array(img) for img in frames]
+        output_dir = os.path.dirname(os.path.abspath(output_path))
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+
+        numpy_frames = [np.asarray(img) for img in frames]
         clip = ImageSequenceClip(numpy_frames, durations=[duration_per_clip] * total_clips)
-        
-        if audio_path and os.path.exists(audio_path):
-            try:
-                sound_effect = AudioFileClip(audio_path)
-                
-                if sound_effect.duration > duration_per_clip:
-                    audio_unit = sound_effect.subclip(0, duration_per_clip)
-                else:
-                    padding_duration = duration_per_clip - sound_effect.duration
-                    
-                    n_channels = sound_effect.nchannels
-                    make_frame_silence = lambda t: [0] * n_channels
-                    
-                    silence = AudioClip(make_frame_silence, duration=padding_duration, fps=sound_effect.fps)
-                    audio_unit = concatenate_audioclips([sound_effect, silence])
-                
-                full_audio_list = [audio_unit] * total_clips
-                final_audio = concatenate_audioclips(full_audio_list)
-                
-                clip = clip.set_audio(final_audio)
-                
-            except Exception as e:
-                print(f"Audio Processing Error: {e}")
+
+        sound_effect = None
+        silence = None
+        audio_unit = None
+        final_audio = None
 
         try:
+            if audio_path and os.path.exists(audio_path):
+                try:
+                    sound_effect = AudioFileClip(audio_path)
+                    if sound_effect.duration >= duration_per_clip:
+                        audio_unit = sound_effect.subclipped(0, duration_per_clip)
+                    else:
+                        padding_duration = duration_per_clip - sound_effect.duration
+                        n_channels = sound_effect.nchannels
+
+                        def make_silence(t):
+                            if np.ndim(t) == 0:
+                                return np.zeros(n_channels, dtype=np.float32)
+                            return np.zeros((len(t), n_channels), dtype=np.float32)
+
+                        silence = AudioClip(make_silence, duration=padding_duration, fps=sound_effect.fps)
+                        audio_unit = concatenate_audioclips([sound_effect, silence])
+
+                    final_audio = concatenate_audioclips([audio_unit] * total_clips)
+                    clip = clip.with_audio(final_audio)
+                except Exception as e:
+                    logger.warning("Failed to attach audio '%s': %s", audio_path, e)
+
             clip.write_videofile(
-                output_path, 
-                codec='libx264', 
-                audio_codec='aac', 
+                output_path,
+                codec="libx264",
+                audio_codec="aac",
                 fps=fps,
-                preset='medium',
-                logger='bar'
+                preset="medium",
+                logger=None,
             )
+            return True
         except Exception as e:
-            print(f"Video rendering error: {e}")
+            logger.error("Video rendering failed: %s", e)
             return False
         finally:
-            try:
-                if 'sound_effect' in locals():
-                    sound_effect.close()
-                clip.close()
-            except:
-                pass
-                
-        return True
-    
-    def get_preview_audio_duration(self, audio_path: str) -> float:
-        """
-        Get the duration of an audio file for preview purposes
-        
-        Args:
-            audio_path: Path to audio file
-            
-        Returns:
-            Duration in seconds, or 0.0 if error/doesn't exist
-        """
-        if not audio_path or not os.path.exists(audio_path):
-            return 0.0
-            
-        try:
-            audio_clip = AudioFileClip(audio_path)
-            duration = audio_clip.duration
-            audio_clip.close()
-            return duration
-        except Exception as e:
-            print(f"Error reading audio duration: {e}")
-            return 0.0
-    
-    def estimate_file_size(self, frames: list, duration_per_frame: float, fps: int = 24) -> str:
-        """
-        Estimate the output file size
-        
-        Args:
-            frames: List of frames
-            duration_per_frame: Duration per frame in seconds
-            fps: Frames per second
-            
-        Returns:
-            Estimated file size as human-readable string
-        """
-        if not frames:
-            return "0 MB"
-            
-        total_duration = len(frames) * duration_per_frame
-        estimated_mb = total_duration * 1.5
-        
-        if estimated_mb > 1024:
-            return f"{estimated_mb/1024:.1f} GB"
-        else:
-            return f"{estimated_mb:.1f} MB"
+            for resource in (final_audio, audio_unit, silence, sound_effect, clip):
+                if resource is not None:
+                    try:
+                        resource.close()
+                    except Exception:
+                        pass
