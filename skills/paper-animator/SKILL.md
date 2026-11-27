@@ -49,13 +49,13 @@ paper-animator search paper.pdf --text "attention" --max-matches 20 --json
 
 ### 2. Preview sample frame(s) (`preview`)
 
-Render 1-3 fast PNG frames to verify highlight sizing, framing, dark mode, and blur before encoding MP4:
+Render 1-3 fast PNG frames to verify highlight sizing, framing, and blur before encoding MP4 (uses the light paper background with yellow highlight by default):
 
 ```bash
 paper-animator preview paper.pdf --text "attention" \
   -o /tmp/preview.png --limit 1 \
-  --orientation 9:16 --dark --blur radial --blur-intensity medium \
-  --chromatic --paper --json
+  --orientation 16:9 --blur radial --blur-intensity medium \
+  --paper --json
 ```
 
 - Read the resulting PNG path(s) in `files` if visual inspection is available.
@@ -66,8 +66,8 @@ paper-animator preview paper.pdf --text "attention" \
 
 ```bash
 paper-animator render paper.pdf --text "attention" -o out.mp4 \
-  --orientation 9:16 --dark --blur radial --blur-intensity medium \
-  --chromatic --paper --wps 2.5 --json
+  --orientation 16:9 --blur radial --blur-intensity medium \
+  --paper --wps 2.0 --json
 ```
 
 Multiple PDFs can be passed in sequence (`paper-animator render a.pdf b.pdf --text "attention" -o out.mp4 --json`).
@@ -78,9 +78,10 @@ Report the JSON fields back to the user: `output`, `frames`, `total_matches`, `d
 
 | Use Case | Recommended Flags |
 | --- | --- |
-| Vertical Shorts / Reels / TikTok | `--orientation 9:16 --dark --blur radial --blur-intensity medium --chromatic --paper --wps 2.5` |
-| Clean Academic Presentation (16:9) | `--orientation 16:9 --wps 1.5 --highlight-size 1.2` |
+| Classic Paper Highlight (Default Light + Yellow) | `--orientation 16:9 --blur radial --blur-intensity medium --paper --wps 2.0` |
+| Vertical Shorts / Reels / TikTok | `--orientation 9:16 --blur radial --blur-intensity medium --paper --wps 2.5` |
 | Rapid Keyword Montage | `--wps 8.0 --max-frames 60` |
+| Optional Dark Invert (Blue Highlight) | `--dark --chromatic` |
 | Plain Crop (no highlight box) | `--no-highlight` |
 
 ### Reference Flags

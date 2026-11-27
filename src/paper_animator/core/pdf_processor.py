@@ -73,13 +73,19 @@ class PDFProcessor:
         return (540, 960) if is_preview else (1080, 1920)
 
     @staticmethod
-    def _extract_context(page: pymupdf.Page, rect: pymupdf.Rect, max_chars: int) -> str:
-        """Extract normalized text around a match rectangle."""
+    def _extract_context(
+        page: pymupdf.Page,
+        rect: pymupdf.Rect,
+        search_text: str,
+        max_chars: int,
+    ) -> str:
+        """Extract normalized text centered around a match rectangle."""
         if max_chars <= 0:
             return ""
 
+        pad_y = 1.0 if rect.height > 2.0 else 0.0
         ctx_rect = (
-            pymupdf.Rect(rect.x0 - 160, rect.y0 - 18, rect.x1 + 160, rect.y1 + 18)
+            pymupdf.Rect(rect.x0 - 200, rect.y0 + pad_y, rect.x1 + 200, rect.y1 - pad_y)
             & page.rect
         )
         if ctx_rect.is_empty:
@@ -89,7 +95,24 @@ class PDFProcessor:
         normalized = " ".join(raw.split())
         if len(normalized) <= max_chars:
             return normalized
-        return normalized[: max(0, max_chars - 3)].rstrip() + "..."
+
+        hit = normalized.lower().find(search_text.strip().lower())
+        if hit == -1:
+            return normalized[: max(0, max_chars - 3)].rstrip() + "..."
+
+        hit_center = hit + len(search_text.strip()) // 2
+        start = max(0, hit_center - max_chars // 2)
+        end = start + max_chars
+        if end > len(normalized):
+            end = len(normalized)
+            start = max(0, end - max_chars)
+
+        snippet = normalized[start:end].strip()
+        if start > 0:
+            snippet = "..." + snippet.lstrip()
+        if end < len(normalized):
+            snippet = snippet.rstrip() + "..."
+        return snippet
 
     def search_pdfs(
         self,
@@ -136,7 +159,7 @@ class PDFProcessor:
                             file_matches += 1
 
                             if max_matches is None or len(records) < max_matches:
-                                context = self._extract_context(page, rect, context_chars)
+                                context = self._extract_context(page, rect, search_text, context_chars)
                                 records.append(
                                     MatchRecord(
                                         index=idx,

@@ -28,6 +28,7 @@ Thumbs.db
 
 # Project specific
 *.mp4
+!examples/*.mp4
 *.pdf
 *.wav
 *.mp3

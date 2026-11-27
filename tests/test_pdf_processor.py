@@ -71,3 +71,14 @@ def test_pdf_processor_search_report(tmp_path):
     assert result.matches[1].page == 2
     assert "attention" in result.matches[0].context.lower()
     assert len(result.matches[0].bbox) == 4
+
+
+def test_pdf_processor_search_context_centers_around_match(tmp_path):
+    pdf_path = make_sample_pdf(
+        tmp_path / "longline.pdf",
+        [("prefix words before the target keyword needle in a much longer line", (20, 120))],
+    )
+    processor = PDFProcessor()
+    result = processor.search_pdfs([str(pdf_path)], "needle", context_chars=36)
+    assert result.total_matches == 1
+    assert "needle" in result.matches[0].context.lower()

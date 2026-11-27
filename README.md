@@ -46,27 +46,36 @@ paper-animator
    paper-animator search paper.pdf --text "attention" --json
    ```
 
-2. **Preview PNG frames** (render 1 or more sample frames for fast inspection):
+2. **Preview PNG frames** (render 1 or more sample frames for fast inspection; light paper + yellow highlight by default):
 
    ```bash
-   paper-animator preview paper.pdf --text "attention" -o preview.png --limit 1 --dark --blur radial --json
+   paper-animator preview paper.pdf --text "attention" -o preview.png --limit 1 --blur radial --paper --json
    ```
 
 3. **Render MP4 video**:
 
    ```bash
    paper-animator render paper.pdf --text "attention" -o out.mp4 \
-     --wps 2.0 --orientation 9:16 --dark --blur radial --blur-intensity medium --chromatic --paper --json
+     --wps 2.5 --blur radial --blur-intensity medium --paper --json
    ```
 
 Legacy `--cli` / `quickcommand.txt` mode remains supported:
 
 ```bash
 python main.py --cli
-python main.py --cli --pdf paper.pdf --text "attention" -o out.mp4 --wps 2.0 --dark --blur Gaussian
+python main.py --cli --pdf paper.pdf --text "attention" -o out.mp4 --wps 2.0 --blur Gaussian
 ```
 
-Run `paper-animator --help` or `paper-animator <command> --help` for all options (`--max-frames`, `--indices`, `--full-res`, `--highlight-size`, `--audio`, `--preset`, etc.).
+Run `paper-animator --help` or `paper-animator <command> --help` for all options (`--max-frames`, `--indices`, `--full-res`, `--dark`, `--highlight-size`, `--audio`, `--preset`, etc.).
+
+## Sample Video
+
+See [examples/attention_sample.mp4](examples/attention_sample.mp4) — generated directly via the CLI from [*Attention Is All You Need*](https://arxiv.org/pdf/1706.03762) (Vaswani et al., 2017):
+
+```bash
+paper-animator render attention_paper.pdf --text "attention" -o examples/attention_sample.mp4 \
+  --max-frames 15 --wps 2.5 --blur radial --blur-intensity medium --paper --json
+```
 
 ## AI Agent Integration (CLI + Skill)
 
@@ -118,6 +127,8 @@ Paper-Animator/
 ├── skills/
 │   └── paper-animator/
 │       └── SKILL.md                 # Open Agent Skills definition
+├── examples/
+│   └── attention_sample.mp4       # Sample rendered video from arXiv:1706.03762
 └── tests/                           # Pytest unit and end-to-end CLI tests
 ```
 
