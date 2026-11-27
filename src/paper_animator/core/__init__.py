@@ -1,14 +1,18 @@
 from .effects import (
     GAUSSIAN_RADII,
+    NAMED_COLORS,
     RADIAL_RADII,
     VALID_BLUR_INTENSITIES,
     VALID_BLUR_TYPES,
     VALID_ORIENTATIONS,
     VERTICAL_KERNELS,
     EffectsProcessor,
+    color_luminance,
+    format_hex_rgb,
     normalize_blur_intensity,
     normalize_blur_type,
     normalize_orientation,
+    parse_color,
 )
 from .pdf_processor import FileSearchSummary, MatchRecord, PDFProcessor, SearchResult
 from .video_renderer import VideoRenderer
@@ -18,6 +22,7 @@ __all__ = [
     "FileSearchSummary",
     "GAUSSIAN_RADII",
     "MatchRecord",
+    "NAMED_COLORS",
     "PDFProcessor",
     "RADIAL_RADII",
     "SearchResult",
@@ -26,7 +31,10 @@ __all__ = [
     "VALID_ORIENTATIONS",
     "VERTICAL_KERNELS",
     "VideoRenderer",
+    "color_luminance",
+    "format_hex_rgb",
     "normalize_blur_intensity",
     "normalize_blur_type",
     "normalize_orientation",
+    "parse_color",
 ]

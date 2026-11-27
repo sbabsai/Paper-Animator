@@ -4,15 +4,18 @@ from pathlib import Path
 import shutil
 import sys
 from importlib import resources
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from paper_animator.config import QuickCommandConfig
 from paper_animator.core import (
     PDFProcessor,
     VideoRenderer,
+    color_luminance,
+    format_hex_rgb,
     normalize_blur_intensity,
     normalize_blur_type,
     normalize_orientation,
+    parse_color,
 )
 
 
@@ -65,17 +68,40 @@ def emit_error(command: str, message: str, as_json: bool = False) -> int:
     return 1
 
 
+def serialize_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a JSON-friendly representation of render/preview settings."""
+    out: Dict[str, Any] = {}
+    for key, value in settings.items():
+        if key == "preview_mode":
+            continue
+        if key in ("bg_color", "text_color", "highlight_color") and value is not None:
+            out[key] = format_hex_rgb(tuple(value))
+        else:
+            out[key] = value
+    return out
+
+
 def build_render_settings(
     base_config: Optional[Dict[str, Any]] = None,
     *,
     dark_theme: Optional[bool] = None,
+    bg_color: Optional[str] = None,
+    text_color: Optional[str] = None,
     highlight: Optional[bool] = None,
+    highlight_color: Optional[str] = None,
+    highlight_opacity: Optional[float] = None,
+    highlight_radius: Optional[int] = None,
     chromatic: Optional[bool] = None,
+    chromatic_offset: Optional[int] = None,
     paper: Optional[bool] = None,
+    paper_intensity: Optional[float] = None,
     orientation: Optional[str] = None,
     blur_type: Optional[str] = None,
     blur_intensity: Optional[str] = None,
+    blur_radius: Optional[float] = None,
+    radial_clear: Optional[float] = None,
     size_multiplier: Optional[float] = None,
+    zoom: Optional[float] = None,
     preview_mode: bool = False,
 ) -> Dict[str, Any]:
     """Merge base preset/default settings with explicit CLI overrides."""
@@ -97,17 +123,93 @@ def build_render_settings(
     if resolved_size <= 0:
         raise ValueError(f"--highlight-size must be positive, got {resolved_size}")
 
-    return {
-        "dark_theme": bool(base["dark_theme"] if dark_theme is None else dark_theme),
-        "highlight": bool(base["highlight"] if highlight is None else highlight),
-        "chromatic": bool(base["chromatic"] if chromatic is None else chromatic),
-        "paper": bool(base["paper"] if paper is None else paper),
+    resolved_zoom = float(zoom if zoom is not None else 4.0)
+    if resolved_zoom <= 0:
+        raise ValueError(f"--zoom must be positive, got {resolved_zoom}")
+
+    parsed_bg: Optional[Tuple[int, int, int]] = None
+    if bg_color is not None:
+        parsed_bg, _ = parse_color(bg_color)
+
+    parsed_text: Optional[Tuple[int, int, int]] = None
+    if text_color is not None:
+        parsed_text, _ = parse_color(text_color)
+
+    if dark_theme is not None:
+        resolved_dark = bool(dark_theme)
+    elif parsed_bg is not None and parsed_text is None:
+        resolved_dark = color_luminance(parsed_bg) < 128.0
+    else:
+        resolved_dark = bool(base["dark_theme"])
+
+    parsed_hl_rgb: Optional[Tuple[int, int, int]] = None
+    hl_alpha_from_hex: Optional[float] = None
+    if highlight_color is not None:
+        parsed_hl_rgb, hl_alpha_from_hex = parse_color(highlight_color)
+
+    resolved_hl_opacity: Optional[float] = None
+    if highlight_opacity is not None:
+        if not (0.0 <= highlight_opacity <= 1.0):
+            raise ValueError(f"--highlight-opacity must be between 0.0 and 1.0, got {highlight_opacity}")
+        resolved_hl_opacity = float(highlight_opacity)
+    elif hl_alpha_from_hex is not None:
+        resolved_hl_opacity = hl_alpha_from_hex
+
+    if highlight_radius is not None and highlight_radius < 0:
+        raise ValueError(f"--highlight-radius must be >= 0, got {highlight_radius}")
+
+    if highlight is not None:
+        resolved_highlight = bool(highlight)
+    elif any(v is not None for v in (highlight_color, highlight_opacity, highlight_radius)):
+        resolved_highlight = True
+    else:
+        resolved_highlight = bool(base["highlight"])
+
+    if blur_radius is not None and blur_radius <= 0:
+        raise ValueError(f"--blur-radius must be positive, got {blur_radius}")
+
+    resolved_radial_clear = 0.2 if radial_clear is None else float(radial_clear)
+    if not (0.0 <= resolved_radial_clear < 1.0):
+        raise ValueError(f"--radial-clear must be in [0.0, 1.0), got {resolved_radial_clear}")
+
+    if chromatic_offset is not None and chromatic_offset < 0:
+        raise ValueError(f"--chromatic-offset must be >= 0, got {chromatic_offset}")
+    resolved_chromatic = (
+        bool(chromatic)
+        if chromatic is not None
+        else (True if (chromatic_offset is not None and chromatic_offset > 0) else bool(base["chromatic"]))
+    )
+
+    if paper_intensity is not None and not (0.0 <= paper_intensity <= 1.0):
+        raise ValueError(f"--paper-intensity must be between 0.0 and 1.0, got {paper_intensity}")
+    resolved_paper = (
+        bool(paper)
+        if paper is not None
+        else (True if (paper_intensity is not None and paper_intensity > 0) else bool(base["paper"]))
+    )
+
+    settings: Dict[str, Any] = {
+        "dark_theme": resolved_dark,
+        "bg_color": parsed_bg,
+        "text_color": parsed_text,
+        "highlight": resolved_highlight,
+        "highlight_color": parsed_hl_rgb,
+        "highlight_opacity": resolved_hl_opacity,
+        "highlight_radius": highlight_radius,
+        "chromatic": resolved_chromatic,
+        "chromatic_offset": 6 if chromatic_offset is None else int(chromatic_offset),
+        "paper": resolved_paper,
+        "paper_intensity": 0.06 if paper_intensity is None else float(paper_intensity),
         "orientation": resolved_orientation,
         "blur_type": resolved_blur_type,
         "blur_intensity": resolved_blur_intensity,
+        "blur_radius": float(blur_radius) if blur_radius is not None else None,
+        "radial_clear": resolved_radial_clear,
         "size_multiplier": resolved_size,
+        "zoom": resolved_zoom,
         "preview_mode": preview_mode,
     }
+    return settings
 
 
 def run_search_command(
@@ -162,30 +264,92 @@ def run_search_command(
     return 0
 
 
-def _parse_indices(indices_str: Optional[str], limit: int, total_matches: int) -> List[int]:
-    if indices_str is not None:
-        parsed: List[int] = []
-        for token in indices_str.split(","):
-            token = token.strip()
-            if not token:
-                continue
+def parse_indices_spec(indices_str: str, total_matches: int) -> List[int]:
+    """Parse comma-separated indices and inclusive ranges (e.g. '0,2,4-7')."""
+    parsed: List[int] = []
+    for raw_token in indices_str.split(","):
+        token = raw_token.strip()
+        if not token:
+            continue
+        if "-" in token:
+            parts = token.split("-", 1)
+            try:
+                start = int(parts[0].strip())
+                end = int(parts[1].strip())
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid index range '{token}'. Expected integers like '0,2,4-7'."
+                ) from exc
+            if start < 0 or end < start or end >= total_matches:
+                raise ValueError(
+                    f"Index range '{token}' out of bounds (total matches: {total_matches})."
+                )
+            for idx in range(start, end + 1):
+                if idx not in parsed:
+                    parsed.append(idx)
+        else:
             try:
                 idx = int(token)
             except ValueError as exc:
-                raise ValueError(f"Invalid frame index '{token}'. Expected comma-separated integers.") from exc
+                raise ValueError(
+                    f"Invalid frame index '{token}'. Expected integers or ranges like '0,2,4-7'."
+                ) from exc
             if idx < 0 or idx >= total_matches:
                 raise ValueError(
                     f"Frame index {idx} out of range (total matches: {total_matches})."
                 )
             if idx not in parsed:
                 parsed.append(idx)
-        if not parsed:
-            raise ValueError("No valid indices provided in --indices.")
-        return parsed
 
-    if limit <= 0:
-        raise ValueError(f"--limit must be positive, got {limit}.")
-    return list(range(min(limit, total_matches)))
+    if not parsed:
+        raise ValueError("No valid indices provided in --indices.")
+    return parsed
+
+
+def _resolve_frame_durations(
+    frame_count: int,
+    *,
+    wps: float,
+    durations_str: Optional[str],
+    hold_first: Optional[float],
+    hold_last: Optional[float],
+) -> List[float]:
+    if durations_str is not None:
+        if hold_first is not None or hold_last is not None:
+            raise ValueError("Cannot combine --durations with --hold-first or --hold-last.")
+        values: List[float] = []
+        for raw_token in durations_str.split(","):
+            token = raw_token.strip()
+            if not token:
+                continue
+            try:
+                val = float(token)
+            except ValueError as exc:
+                raise ValueError(f"Invalid duration '{token}' in --durations.") from exc
+            if val <= 0:
+                raise ValueError(f"All durations must be positive, got {val}.")
+            values.append(val)
+        if not values:
+            raise ValueError("--durations cannot be empty.")
+        if len(values) == 1:
+            return [values[0]] * frame_count
+        if len(values) != frame_count:
+            raise ValueError(
+                f"--durations count ({len(values)}) must match rendered frame count ({frame_count})."
+            )
+        return values
+
+    base_duration = 1.0 / wps
+    durations = [base_duration] * frame_count
+    if hold_first is not None:
+        if hold_first <= 0:
+            raise ValueError(f"--hold-first must be positive, got {hold_first}")
+        durations[0] = float(hold_first)
+    if hold_last is not None:
+        if hold_last <= 0:
+            raise ValueError(f"--hold-last must be positive, got {hold_last}")
+        durations[-1] = float(hold_last)
+    return durations
 
 
 def run_preview_command(
@@ -226,7 +390,12 @@ def run_preview_command(
         return emit_error("preview", f"No matches found for '{search_text}'.", as_json=as_json)
 
     try:
-        selected_indices = _parse_indices(indices, limit, search_summary.total_matches)
+        if indices is not None:
+            selected_indices = parse_indices_spec(indices, search_summary.total_matches)
+        else:
+            if limit <= 0:
+                raise ValueError(f"--limit must be positive, got {limit}.")
+            selected_indices = list(range(min(limit, search_summary.total_matches)))
     except ValueError as e:
         return emit_error("preview", str(e), as_json=as_json)
 
@@ -269,7 +438,7 @@ def run_preview_command(
             written_files.append(str(target))
 
     resolution = list(PDFProcessor.resolve_frame_size(settings))
-    public_settings = {k: v for k, v in settings.items() if k != "preview_mode"}
+    public_settings = serialize_settings(settings)
 
     if as_json:
         emit_json(
@@ -304,7 +473,11 @@ def run_render_command(
     wps: Optional[float] = None,
     fps: int = 24,
     audio_path: Optional[str] = None,
+    indices: Optional[str] = None,
     max_frames: Optional[int] = None,
+    durations: Optional[str] = None,
+    hold_first: Optional[float] = None,
+    hold_last: Optional[float] = None,
     settings_kwargs: Optional[Dict[str, Any]] = None,
     preset_path: Optional[str] = None,
     as_json: bool = False,
@@ -359,6 +532,30 @@ def run_render_command(
     if search_summary.total_matches == 0:
         return emit_error("render", f"No matches found for '{search_text}'.", as_json=as_json)
 
+    try:
+        selected_indices: Optional[List[int]] = None
+        if indices is not None:
+            selected_indices = parse_indices_spec(indices, search_summary.total_matches)
+            if max_frames is not None:
+                selected_indices = selected_indices[:max_frames]
+            planned_count = len(selected_indices)
+        else:
+            planned_count = (
+                min(max_frames, search_summary.total_matches)
+                if max_frames is not None
+                else search_summary.total_matches
+            )
+
+        frame_durations = _resolve_frame_durations(
+            planned_count,
+            wps=resolved_wps,
+            durations_str=durations,
+            hold_first=hold_first,
+            hold_last=hold_last,
+        )
+    except ValueError as e:
+        return emit_error("render", str(e), as_json=as_json)
+
     progress_cb = None if as_json else (lambda msg: print(f"  {msg}"))
     frames = processor.get_frames(
         validated_pdfs,
@@ -366,9 +563,13 @@ def run_render_command(
         settings,
         progress_callback=progress_cb,
         max_frames=max_frames,
+        frame_indices=selected_indices,
     )
     if not frames:
         return emit_error("render", "No frames were generated.", as_json=as_json)
+
+    if len(frame_durations) != len(frames):
+        frame_durations = frame_durations[: len(frames)]
 
     if not as_json:
         print(f"Generated {len(frames)} frames. Rendering video...")
@@ -380,14 +581,16 @@ def run_render_command(
         audio_path=resolved_audio,
         wps=resolved_wps,
         fps=fps,
+        durations=frame_durations,
     )
     if not success:
         return emit_error("render", "Video rendering failed.", as_json=as_json)
 
-    duration_seconds = round(len(frames) / resolved_wps, 3)
+    duration_seconds = round(sum(frame_durations), 3)
     resolution = list(PDFProcessor.resolve_frame_size(settings))
-    public_settings = {k: v for k, v in settings.items() if k != "preview_mode"}
-    truncated = search_summary.total_matches > len(frames)
+    public_settings = serialize_settings(settings)
+    rendered_indices = selected_indices if selected_indices is not None else list(range(len(frames)))
+    truncated = len(frames) < search_summary.total_matches
 
     if as_json:
         emit_json(
@@ -399,9 +602,11 @@ def run_render_command(
                 "output": resolved_output,
                 "frames": len(frames),
                 "total_matches": search_summary.total_matches,
+                "rendered_indices": rendered_indices,
                 "truncated": truncated,
                 "wps": resolved_wps,
                 "fps": fps,
+                "frame_durations": [round(d, 3) for d in frame_durations],
                 "duration_seconds": duration_seconds,
                 "resolution": resolution,
                 "audio_path": resolved_audio,
@@ -565,7 +770,16 @@ def run_cli_mode(
         return 1
 
     try:
-        settings = build_render_settings(config)
+        settings = build_render_settings(
+            dark_theme=bool(config["dark_theme"]),
+            highlight=bool(config["highlight"]),
+            chromatic=bool(config["chromatic"]),
+            paper=bool(config["paper"]),
+            orientation=str(config["orientation"]),
+            blur_type=str(config["blur_type"]),
+            blur_intensity=str(config["blur_intensity"]),
+            size_multiplier=float(config["size_multiplier"]),
+        )
     except ValueError as e:
         print(f"Error: {e}")
         return 1

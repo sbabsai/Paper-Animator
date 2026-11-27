@@ -82,3 +82,28 @@ def test_pdf_processor_search_context_centers_around_match(tmp_path):
     result = processor.search_pdfs([str(pdf_path)], "needle", context_chars=36)
     assert result.total_matches == 1
     assert "needle" in result.matches[0].context.lower()
+
+
+def test_pdf_processor_custom_order_and_zoom(tmp_path):
+    import numpy as np
+
+    pdf_path = make_sample_pdf(
+        tmp_path / "zoom.pdf",
+        [("First keyword", (40, 80)), ("Second keyword", (120, 240))],
+    )
+    processor = PDFProcessor()
+    tight = processor.get_frames(
+        [str(pdf_path)],
+        "keyword",
+        {"preview_mode": True, "orientation": "16:9", "zoom": 2.5},
+        frame_indices=[1, 0],
+    )
+    wide = processor.get_frames(
+        [str(pdf_path)],
+        "keyword",
+        {"preview_mode": True, "orientation": "16:9", "zoom": 6.0},
+        frame_indices=[0, 1],
+    )
+    assert len(tight) == 2 and len(wide) == 2
+    assert not np.array_equal(np.asarray(tight[0]), np.asarray(wide[1]))
+

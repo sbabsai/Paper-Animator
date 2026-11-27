@@ -54,11 +54,13 @@ paper-animator
    paper-animator preview paper.pdf --text "attention" -o preview.png --limit 1 --blur radial --paper --json
    ```
 
-3. **Render MP4 video**:
+3. **Render MP4 video** (all selection, timing, color, opacity, zoom, and blur controls in one command):
 
    ```bash
    paper-animator render paper.pdf --text "attention" -o out.mp4 \
-     --wps 2.5 --blur radial --blur-intensity medium --paper --json
+     --indices 0,2-6 --wps 2.5 --hold-first 1.2 --zoom 3.5 \
+     --bg-color cream --highlight-color yellow --highlight-opacity 0.45 \
+     --blur radial --blur-radius 10 --paper --json
    ```
 
 Legacy `--cli` / `quickcommand.txt` mode remains supported:
@@ -68,7 +70,7 @@ python main.py --cli
 python main.py --cli --pdf paper.pdf --text "attention" -o out.mp4 --wps 2.0 --blur Gaussian
 ```
 
-Run `paper-animator --help` or `paper-animator <command> --help` for all options (`--max-frames`, `--indices`, `--full-res`, `--dark`, `--highlight-size`, `--audio`, `--preset`, etc.).
+Run `paper-animator --help` or `paper-animator <command> --help` for all options (`--durations`, `--hold-first`, `--hold-last`, `--indices`, `--zoom`, `--bg-color`, `--text-color`, `--highlight-color`, `--highlight-opacity`, `--highlight-radius`, `--blur-radius`, `--radial-clear`, `--chromatic-offset`, `--paper-intensity`, `--audio`, `--preset`, etc.).
 
 ## Sample Output
 

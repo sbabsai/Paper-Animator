@@ -50,10 +50,23 @@ def _add_visual_args(parser: argparse.ArgumentParser) -> None:
         help="Video aspect ratio: 16:9 (landscape) or 9:16 (portrait)",
     )
     parser.add_argument(
+        "--zoom",
+        type=float,
+        help="Camera zoom width multiplier around matched word (default: 4.0; smaller = tighter zoom)",
+    )
+    parser.add_argument(
         "--dark",
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Invert frame colors for dark theme (--no-dark to force light)",
+    )
+    parser.add_argument(
+        "--bg-color",
+        help="Background paper color (e.g. cream, sepia, slate, #f5ebd6, or R,G,B)",
+    )
+    parser.add_argument(
+        "--text-color",
+        help="Foreground text color (e.g. black, #1e293b, or R,G,B)",
     )
     parser.add_argument(
         "--highlight",
@@ -62,10 +75,52 @@ def _add_visual_args(parser: argparse.ArgumentParser) -> None:
         help="Draw highlight box around matched text (--no-highlight to disable)",
     )
     parser.add_argument(
+        "--highlight-size",
+        type=float,
+        help="Highlight size multiplier (default: 1.0)",
+    )
+    parser.add_argument(
+        "--highlight-color",
+        help="Highlight box color (e.g. yellow, blue, pink, #ffeb3b, #3b82f680, or R,G,B)",
+    )
+    parser.add_argument(
+        "--highlight-opacity",
+        type=float,
+        help="Highlight box opacity from 0.0 (transparent) to 1.0 (solid)",
+    )
+    parser.add_argument(
+        "--highlight-radius",
+        type=int,
+        help="Highlight box corner radius in pixels (default: auto)",
+    )
+    parser.add_argument(
+        "--blur",
+        help="Blur effect: none, gaussian, vertical, radial",
+    )
+    parser.add_argument(
+        "--blur-intensity",
+        help="Blur intensity preset: low, medium, high",
+    )
+    parser.add_argument(
+        "--blur-radius",
+        type=float,
+        help="Exact blur radius (or vertical kernel size) overriding --blur-intensity",
+    )
+    parser.add_argument(
+        "--radial-clear",
+        type=float,
+        help="Sharp center radius fraction for radial blur in [0.0, 1.0) (default: 0.2)",
+    )
+    parser.add_argument(
         "--chromatic",
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Apply chromatic aberration (--no-chromatic to disable)",
+    )
+    parser.add_argument(
+        "--chromatic-offset",
+        type=int,
+        help="Pixel channel shift for chromatic aberration (default: 6)",
     )
     parser.add_argument(
         "--paper",
@@ -74,17 +129,9 @@ def _add_visual_args(parser: argparse.ArgumentParser) -> None:
         help="Overlay subtle paper grain texture (--no-paper to disable)",
     )
     parser.add_argument(
-        "--blur",
-        help="Blur effect: none, gaussian, vertical, radial",
-    )
-    parser.add_argument(
-        "--blur-intensity",
-        help="Blur intensity: low, medium, high",
-    )
-    parser.add_argument(
-        "--highlight-size",
+        "--paper-intensity",
         type=float,
-        help="Highlight size multiplier (e.g. 1.0 - 5.0)",
+        help="Paper grain blend opacity in [0.0, 1.0] (default: 0.06)",
     )
     parser.add_argument(
         "--preset",
@@ -141,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_preview.add_argument(
         "--indices",
-        help="Comma-separated 0-based match indices to render (e.g. 0,3,7)",
+        help="Comma-separated 0-based match indices/ranges to render (e.g. 0,3,5-7)",
     )
     p_preview.add_argument(
         "--limit",
@@ -167,7 +214,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("-o", "--output", help="Output MP4 file path")
     p_render.add_argument("--wps", type=float, help="Words/frames per second (default: 1.5)")
     p_render.add_argument("--fps", type=int, default=24, help="Output video frame rate (default: 24)")
+    p_render.add_argument(
+        "--durations",
+        help="Comma-separated per-cut durations in seconds (e.g. 1.2,0.4,0.4,1.5)",
+    )
+    p_render.add_argument(
+        "--hold-first",
+        type=float,
+        help="Duration in seconds for the opening cut (overrides --wps on frame 0)",
+    )
+    p_render.add_argument(
+        "--hold-last",
+        type=float,
+        help="Duration in seconds for the final cut (overrides --wps on last frame)",
+    )
     p_render.add_argument("--audio", help="Optional audio file played on each transition")
+    p_render.add_argument(
+        "--indices",
+        help="Comma-separated 0-based match indices/ranges to include in order (e.g. 0,2,4-8)",
+    )
     p_render.add_argument(
         "--max-frames",
         type=int,
@@ -263,13 +328,23 @@ def _collect_pdfs(args: argparse.Namespace) -> List[str]:
 def _extract_visual_kwargs(args: argparse.Namespace) -> Dict[str, object]:
     return {
         "dark_theme": args.dark,
+        "bg_color": args.bg_color,
+        "text_color": args.text_color,
         "highlight": args.highlight,
+        "highlight_color": args.highlight_color,
+        "highlight_opacity": args.highlight_opacity,
+        "highlight_radius": args.highlight_radius,
         "chromatic": args.chromatic,
+        "chromatic_offset": args.chromatic_offset,
         "paper": args.paper,
+        "paper_intensity": args.paper_intensity,
         "orientation": args.orientation,
         "blur_type": args.blur,
         "blur_intensity": args.blur_intensity,
+        "blur_radius": args.blur_radius,
+        "radial_clear": args.radial_clear,
         "size_multiplier": args.highlight_size,
+        "zoom": args.zoom,
     }
 
 
@@ -375,7 +450,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             wps=args.wps,
             fps=args.fps,
             audio_path=args.audio,
+            indices=args.indices,
             max_frames=args.max_frames,
+            durations=args.durations,
+            hold_first=args.hold_first,
+            hold_last=args.hold_last,
             settings_kwargs=_extract_visual_kwargs(args),
             preset_path=args.preset,
             as_json=args.json,

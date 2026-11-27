@@ -216,20 +216,22 @@ class PDFProcessor:
         if max_frames is not None and max_frames <= 0:
             return []
 
-        target_indices = set(frame_indices) if frame_indices is not None else None
+        ordered_indices = list(frame_indices) if frame_indices is not None else None
+        target_indices = set(ordered_indices) if ordered_indices is not None else None
         if target_indices is not None and not target_indices:
             return []
         max_target_idx = max(target_indices) if target_indices is not None else None
 
         self._stop_event.clear()
         found_frames: List[Image.Image] = []
+        indexed_frames: dict[int, Image.Image] = {}
         match_idx = 0
 
         def is_cancelled() -> bool:
             return self._stop_event.is_set() or (cancel_event is not None and cancel_event.is_set())
 
         def reached_limit() -> bool:
-            if max_frames is not None and len(found_frames) >= max_frames:
+            if ordered_indices is None and max_frames is not None and len(found_frames) >= max_frames:
                 return True
             if max_target_idx is not None and match_idx > max_target_idx:
                 return True
@@ -260,14 +262,18 @@ class PDFProcessor:
                             if is_cancelled() or reached_limit():
                                 break
 
-                            should_render = target_indices is None or match_idx in target_indices
+                            current_idx = match_idx
+                            should_render = target_indices is None or current_idx in target_indices
                             match_idx += 1
 
                             if not should_render:
                                 continue
 
                             frame = self._process_frame(page, rect, settings)
-                            found_frames.append(frame)
+                            if ordered_indices is not None:
+                                indexed_frames[current_idx] = frame
+                            else:
+                                found_frames.append(frame)
 
                             if progress_callback:
                                 progress_callback(f"Processed match in {filename} (Page {page_num + 1})")
@@ -278,6 +284,12 @@ class PDFProcessor:
             except Exception as e:
                 if progress_callback:
                     progress_callback(f"Unexpected error in {filename}: {e}")
+
+        if ordered_indices is not None:
+            result_frames = [indexed_frames[idx] for idx in ordered_indices if idx in indexed_frames]
+            if max_frames is not None:
+                return result_frames[:max_frames]
+            return result_frames
 
         return found_frames
 
@@ -291,7 +303,9 @@ class PDFProcessor:
         text_center_x = (rect.x0 + rect.x1) / 2.0
         text_center_y = (rect.y0 + rect.y1) / 2.0
 
-        zoom_factor = 4.0
+        zoom_factor = float(settings.get("zoom", 4.0))
+        if zoom_factor <= 0:
+            raise ValueError(f"zoom must be positive, got {zoom_factor}")
         view_w = text_width * zoom_factor
         view_h = view_w / aspect_ratio
 

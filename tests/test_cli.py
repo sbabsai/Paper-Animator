@@ -282,3 +282,135 @@ def test_skill_cli_show_path_and_install(tmp_path):
     # With --force succeeds
     force_proc = _run_main("skill", "install", "--target", str(target_dir), "--force", "--json")
     assert force_proc.returncode == 0
+
+
+def test_single_command_full_control_render_and_timing(tmp_path):
+    pdf_path = make_sample_pdf(
+        tmp_path / "editorial.pdf",
+        [
+            ("Focus zero", (60, 80)),
+            ("Focus one", (60, 140)),
+            ("Focus two", (60, 200)),
+            ("Focus three", (60, 260)),
+        ],
+    )
+    wav_path = make_wav(tmp_path / "pop.wav", duration_s=0.15)
+    out_mp4 = tmp_path / "editorial.mp4"
+
+    proc = _run_main(
+        "render",
+        str(pdf_path),
+        "--text",
+        "Focus",
+        "-o",
+        str(out_mp4),
+        "--indices",
+        "0,2-3",
+        "--wps",
+        "2.0",
+        "--hold-first",
+        "1.0",
+        "--hold-last",
+        "0.8",
+        "--fps",
+        "12",
+        "--zoom",
+        "3.2",
+        "--bg-color",
+        "cream",
+        "--text-color",
+        "#111827",
+        "--highlight-color",
+        "#ff660080",
+        "--highlight-radius",
+        "6",
+        "--blur",
+        "radial",
+        "--blur-radius",
+        "10",
+        "--radial-clear",
+        "0.3",
+        "--chromatic-offset",
+        "3",
+        "--paper-intensity",
+        "0.08",
+        "--audio",
+        str(wav_path),
+        "--json",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is True
+    assert payload["frames"] == 3
+    assert payload["rendered_indices"] == [0, 2, 3]
+    assert payload["frame_durations"] == [1.0, 0.5, 0.8]
+    assert payload["duration_seconds"] == 2.3
+    s = payload["settings"]
+    assert s["bg_color"] == "#f5ebd6"
+    assert s["text_color"] == "#111827"
+    assert s["highlight_color"] == "#ff6600"
+    assert abs(s["highlight_opacity"] - (128 / 255.0)) < 1e-3
+    assert s["highlight_radius"] == 6
+    assert s["zoom"] == 3.2
+    assert s["blur_radius"] == 10.0
+    assert s["radial_clear"] == 0.3
+    assert s["chromatic"] is True and s["chromatic_offset"] == 3
+    assert s["paper"] is True and s["paper_intensity"] == 0.08
+    assert out_mp4.is_file() and out_mp4.stat().st_size > 0
+
+
+def test_render_explicit_durations_and_auto_dark_bg(tmp_path):
+    pdf_path = make_sample_pdf(
+        tmp_path / "slate.pdf",
+        [("Signal A", (60, 100)), ("Signal B", (60, 180))],
+    )
+    preview_png = tmp_path / "slate_preview.png"
+    p_proc = _run_main(
+        "preview",
+        str(pdf_path),
+        "--text",
+        "Signal",
+        "-o",
+        str(preview_png),
+        "--indices",
+        "1",
+        "--bg-color",
+        "slate",
+        "--json",
+    )
+    assert p_proc.returncode == 0, p_proc.stdout + p_proc.stderr
+    p_data = json.loads(p_proc.stdout)
+    assert p_data["settings"]["bg_color"] == "#1e293b"
+    assert p_data["settings"]["dark_theme"] is True
+
+    out_mp4 = tmp_path / "durations.mp4"
+    r_proc = _run_main(
+        "render",
+        str(pdf_path),
+        "--text",
+        "Signal",
+        "-o",
+        str(out_mp4),
+        "--durations",
+        "0.7,0.3",
+        "--fps",
+        "12",
+        "--json",
+    )
+    assert r_proc.returncode == 0, r_proc.stdout + r_proc.stderr
+    r_data = json.loads(r_proc.stdout)
+    assert r_data["frame_durations"] == [0.7, 0.3]
+    assert r_data["duration_seconds"] == 1.0
+
+    bad_dur = _run_main(
+        "render",
+        str(pdf_path),
+        "--text",
+        "Signal",
+        "--durations",
+        "0.5,0.5,0.5",
+        "--json",
+    )
+    assert bad_dur.returncode == 1
+    assert json.loads(bad_dur.stdout)["ok"] is False
+

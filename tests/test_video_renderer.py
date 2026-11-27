@@ -31,3 +31,26 @@ def test_video_renderer_validates_wps_and_fps(tmp_path):
         renderer.save_video(frames, str(tmp_path / "bad_wps.mp4"), wps=0)
     with pytest.raises(ValueError):
         renderer.save_video(frames, str(tmp_path / "bad_fps.mp4"), wps=1.0, fps=0)
+
+
+def test_video_renderer_variable_durations_and_audio(tmp_path):
+    frames = [
+        Image.new("RGB", (320, 180), (255, 255, 255)),
+        Image.new("RGB", (320, 180), (220, 230, 240)),
+        Image.new("RGB", (320, 180), (180, 200, 220)),
+    ]
+    wav = make_wav(tmp_path / "tap.wav", duration_s=0.3)
+    out = tmp_path / "variable.mp4"
+    renderer = VideoRenderer()
+    assert renderer.save_video(
+        frames,
+        str(out),
+        audio_path=str(wav),
+        fps=12,
+        durations=[0.5, 0.25, 0.75],
+    )
+    assert out.is_file() and out.stat().st_size > 0
+
+    with pytest.raises(ValueError):
+        renderer.save_video(frames, str(tmp_path / "bad_len.mp4"), durations=[0.5, 0.5])
+
