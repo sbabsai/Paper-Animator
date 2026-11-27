@@ -7,7 +7,13 @@ Convert occurrences of a searched word or phrase across PDF documents into an an
 - Python 3.10+
 - FFmpeg (bundled via `imageio-ffmpeg` with MoviePy, or installed on `PATH`)
 
-Install dependencies:
+Install as an editable package (exposes the `paper-animator` command):
+
+```bash
+pip install -e .
+```
+
+Or install dependencies directly:
 
 ```bash
 pip install -r requirements.txt
@@ -15,10 +21,12 @@ pip install -r requirements.txt
 
 ## Usage
 
-### GUI
+### Desktop GUI
 
 ```bash
-python main.py
+paper-animator
+# or: paper-animator gui
+# or from source checkout: python main.py
 ```
 
 1. Click **Browse PDFs** and select one or more PDF files.
@@ -30,37 +38,94 @@ python main.py
 
 ### CLI
 
-Interactive mode (uses defaults from `quickcommand.txt` if present):
+`paper-animator` provides composable, non-interactive subcommands (also available via `python -m paper_animator` or `python main.py`):
+
+1. **Search PDFs** (inspect match count, pages, and context snippets before rendering):
+
+   ```bash
+   paper-animator search paper.pdf --text "attention" --json
+   ```
+
+2. **Preview PNG frames** (render 1 or more sample frames for fast inspection):
+
+   ```bash
+   paper-animator preview paper.pdf --text "attention" -o preview.png --limit 1 --dark --blur radial --json
+   ```
+
+3. **Render MP4 video**:
+
+   ```bash
+   paper-animator render paper.pdf --text "attention" -o out.mp4 \
+     --wps 2.0 --orientation 9:16 --dark --blur radial --blur-intensity medium --chromatic --paper --json
+   ```
+
+Legacy `--cli` / `quickcommand.txt` mode remains supported:
 
 ```bash
 python main.py --cli
-```
-
-Non-interactive batch mode:
-
-```bash
 python main.py --cli --pdf paper.pdf --text "attention" -o out.mp4 --wps 2.0 --dark --blur Gaussian
 ```
 
-Run `python main.py --help` to see all CLI options (`--debug`, `--orientation`, `--chromatic`, `--paper`, `--highlight-size`, `--audio`, etc.).
+Run `paper-animator --help` or `paper-animator <command> --help` for all options (`--max-frames`, `--indices`, `--full-res`, `--highlight-size`, `--audio`, `--preset`, etc.).
+
+## AI Agent Integration (CLI + Skill)
+
+Paper Animator is built for AI agents using a **CLI + Agent Skill** architecture:
+
+- **Agent-friendly CLI**: `search`, `preview`, and `render` are strictly non-interactive, write logs to `stderr`, and emit structured `--json` responses to `stdout`.
+- **Agent Skill (`skills/paper-animator/SKILL.md`)**: Teaches Skill-compatible agents (Antigravity, Claude Code, Codex, Cursor, OpenCode) the `search` → `preview` → `render` workflow and visual presets.
+
+Install the skill into any project or global agent directory:
+
+```bash
+# Using skills.sh
+npx skills add sbabsai/Paper-Animator
+
+# Or using the built-in CLI installer
+paper-animator skill install                  # installs to ./.agents/skills/paper-animator/SKILL.md
+paper-animator skill install --agent claude   # installs to ./.claude/skills/paper-animator/SKILL.md
+paper-animator skill install --global         # installs to ~/.agents/skills/paper-animator/SKILL.md
+```
 
 ## Configuration
 
 - **GUI preferences**: stored in `~/.paper_animator/config.json`.
-- **CLI presets**: stored in `quickcommand.txt` in the working directory.
+- **CLI presets**: stored in `quickcommand.txt` in the working directory (loaded automatically by `--cli`, or explicitly via `--preset`).
 
 ## Project Structure
 
 ```text
 Paper-Animator/
-├── main.py               # Entry point and CLI argument parser
-├── gui_controller.py     # CustomTkinter GUI and live preview controller
-├── cli_mode.py           # CLI runner and quickcommand.txt config
-├── pdf_processor.py      # PDF search and centered frame rendering
-├── effects_processor.py  # Highlight, blur, chromatic aberration, paper grain
-├── video_renderer.py     # MP4 video and audio encoding via MoviePy
-├── config_manager.py     # Persistent user preferences
-└── requirements.txt      # Python dependencies
+├── pyproject.toml                   # Package metadata, dependencies, and `paper-animator` entrypoint
+├── requirements.txt                 # Direct runtime dependencies
+├── main.py                          # Thin root launcher for source checkouts
+├── src/
+│   └── paper_animator/
+│       ├── __init__.py
+│       ├── __main__.py              # `python -m paper_animator` entrypoint
+│       ├── cli/
+│       │   ├── app.py               # Subcommand & legacy CLI argument parser
+│       │   └── commands.py          # Search, preview, render, skill, and legacy CLI handlers
+│       ├── config/
+│       │   ├── manager.py           # Persistent GUI preferences (`~/.paper_animator/config.json`)
+│       │   └── quick_command.py     # `quickcommand.txt` preset loader/saver
+│       ├── core/
+│       │   ├── effects.py           # Highlight, blur, chromatic aberration, paper grain
+│       │   ├── pdf_processor.py     # PDF search, context extraction, centered frame rendering
+│       │   └── video_renderer.py    # H.264 MP4 encoding and transition audio via MoviePy
+│       └── gui/
+│           └── controller.py        # CustomTkinter GUI and live preview controller
+├── skills/
+│   └── paper-animator/
+│       └── SKILL.md                 # Open Agent Skills definition
+└── tests/                           # Pytest unit and end-to-end CLI tests
+```
+
+## Tests
+
+```bash
+pip install -e ".[dev]"
+pytest -v
 ```
 
 ## License

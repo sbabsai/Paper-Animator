@@ -1,5 +1,7 @@
 import hashlib
+import logging
 import os
+import sys
 import threading
 from tkinter import filedialog, messagebox
 from typing import Dict, List, Optional, Tuple
@@ -7,10 +9,10 @@ from typing import Dict, List, Optional, Tuple
 import customtkinter as ctk
 from PIL import Image
 
-from cli_mode import QuickCommandConfig
-from config_manager import ConfigManager
-from pdf_processor import PDFProcessor
-from video_renderer import VideoRenderer
+from paper_animator.config import ConfigManager, QuickCommandConfig
+from paper_animator.core import PDFProcessor, VideoRenderer
+
+logger = logging.getLogger(__name__)
 
 
 class GUIController:
@@ -761,7 +763,7 @@ class GUIController:
                 self.update_status("Saved preset to quickcommand.txt")
                 messagebox.showinfo(
                     "Saved",
-                    "Settings saved to quickcommand.txt.\nRun CLI mode with: python main.py --cli",
+                    "Settings saved to quickcommand.txt.\nRun CLI mode with: paper-animator --cli",
                 )
             else:
                 self.update_status("Failed to save quickcommand.txt")
@@ -878,3 +880,30 @@ class GUIController:
             self._preview_cancel_event.set()
         self.pdf_processor.stop_processing()
         self._on_preview_window_close()
+
+
+def launch_gui() -> int:
+    """Launch the CustomTkinter desktop GUI."""
+    try:
+        root = ctk.CTk()
+        app = GUIController(root)
+
+        def on_closing() -> None:
+            app.shutdown()
+            root.destroy()
+
+        root.protocol("WM_DELETE_WINDOW", on_closing)
+        logger.info("Starting Paper Animator...")
+        root.mainloop()
+        return 0
+    except KeyboardInterrupt:
+        logger.info("Application interrupted by user")
+        return 0
+    except Exception as e:
+        error_msg = f"An unexpected error occurred: {e}"
+        logger.exception(error_msg)
+        try:
+            messagebox.showerror("Application Error", error_msg)
+        except Exception:
+            print(error_msg, file=sys.stderr)
+        return 1

@@ -1,9 +1,12 @@
-# Python
+# Python / Packaging
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
+build/
+dist/
+*.egg-info/
 
 # Virtual environments
 venv/

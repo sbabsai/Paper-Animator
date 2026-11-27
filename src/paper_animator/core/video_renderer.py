@@ -27,6 +27,8 @@ class VideoRenderer:
 
         if wps <= 0:
             raise ValueError(f"wps must be positive, got {wps}")
+        if fps <= 0:
+            raise ValueError(f"fps must be positive, got {fps}")
 
         duration_per_clip = 1.0 / wps
         total_clips = len(frames)

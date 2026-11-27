@@ -5,6 +5,63 @@ GAUSSIAN_RADII = {"Low": 2, "Medium": 5, "High": 10}
 RADIAL_RADII = {"Low": 4, "Medium": 8, "High": 15}
 VERTICAL_KERNELS = {"Low": 9, "Medium": 25, "High": 45}
 
+VALID_BLUR_TYPES = ("None", "Gaussian", "Vertical", "Radial (Center Clear)")
+VALID_BLUR_INTENSITIES = ("Low", "Medium", "High")
+VALID_ORIENTATIONS = ("16:9", "9:16")
+
+_BLUR_TYPE_ALIASES = {
+    "none": "None",
+    "gaussian": "Gaussian",
+    "vertical": "Vertical",
+    "radial": "Radial (Center Clear)",
+    "radial (center clear)": "Radial (Center Clear)",
+    "radial_center_clear": "Radial (Center Clear)",
+    "radial-center-clear": "Radial (Center Clear)",
+}
+
+_BLUR_INTENSITY_ALIASES = {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+}
+
+_ORIENTATION_ALIASES = {
+    "16:9": "16:9",
+    "landscape": "16:9",
+    "9:16": "9:16",
+    "portrait": "9:16",
+}
+
+
+def normalize_blur_type(value: str) -> str:
+    """Normalize user or agent blur type input to canonical display name."""
+    key = value.strip().lower()
+    if key in _BLUR_TYPE_ALIASES:
+        return _BLUR_TYPE_ALIASES[key]
+    raise ValueError(
+        f"Invalid blur type '{value}'. Choose from: none, gaussian, vertical, radial."
+    )
+
+
+def normalize_blur_intensity(value: str) -> str:
+    """Normalize user or agent blur intensity input to canonical display name."""
+    key = value.strip().lower()
+    if key in _BLUR_INTENSITY_ALIASES:
+        return _BLUR_INTENSITY_ALIASES[key]
+    raise ValueError(
+        f"Invalid blur intensity '{value}'. Choose from: low, medium, high."
+    )
+
+
+def normalize_orientation(value: str) -> str:
+    """Normalize video orientation string to '16:9' or '9:16'."""
+    key = value.strip().lower()
+    if key in _ORIENTATION_ALIASES:
+        return _ORIENTATION_ALIASES[key]
+    raise ValueError(
+        f"Invalid orientation '{value}'. Choose from: 16:9, 9:16, landscape, portrait."
+    )
+
 
 class EffectsProcessor:
     """Applies visual effects to rendered PDF text frames."""
