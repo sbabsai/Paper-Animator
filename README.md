@@ -2,6 +2,8 @@
 
 Convert occurrences of a searched word or phrase across PDF documents into an animated MP4 video. Each match is cropped, centered, styled with optional visual effects, and stitched into a video sequence with optional transition audio.
 
+![Paper Animator Sample — Attention Is All You Need](examples/attention_sample.gif)
+
 ## Requirements
 
 - Python 3.10+
@@ -68,9 +70,9 @@ python main.py --cli --pdf paper.pdf --text "attention" -o out.mp4 --wps 2.0 --b
 
 Run `paper-animator --help` or `paper-animator <command> --help` for all options (`--max-frames`, `--indices`, `--full-res`, `--dark`, `--highlight-size`, `--audio`, `--preset`, etc.).
 
-## Sample Video
+## Sample Output
 
-See [examples/attention_sample.mp4](examples/attention_sample.mp4) — generated directly via the CLI from [*Attention Is All You Need*](https://arxiv.org/pdf/1706.03762) (Vaswani et al., 2017):
+Generated directly via the CLI from [*Attention Is All You Need*](https://arxiv.org/pdf/1706.03762) (Vaswani et al., 2017) — looping preview above ([examples/attention_sample.gif](examples/attention_sample.gif)) and full 1080p MP4 ([examples/attention_sample.mp4](examples/attention_sample.mp4)):
 
 ```bash
 paper-animator render attention_paper.pdf --text "attention" -o examples/attention_sample.mp4 \
@@ -128,7 +130,8 @@ Paper-Animator/
 │   └── paper-animator/
 │       └── SKILL.md                 # Open Agent Skills definition
 ├── examples/
-│   └── attention_sample.mp4       # Sample rendered video from arXiv:1706.03762
+│   ├── attention_sample.gif       # Looping README preview GIF
+│   └── attention_sample.mp4       # Sample 1080p MP4 from arXiv:1706.03762
 └── tests/                           # Pytest unit and end-to-end CLI tests
 ```
 
