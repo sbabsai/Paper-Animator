@@ -5,10 +5,10 @@ from typing import Dict, List, Optional, Sequence
 
 from paper_animator import __version__
 
-SUBCOMMANDS = {"search", "preview", "render", "gui", "skill"}
+SUBCOMMANDS = {"search", "preview", "render", "gui", "web", "skill"}
 
 
-def check_dependencies(require_gui: bool = True) -> List[str]:
+def check_dependencies(require_gui: bool = True, require_web: bool = False) -> List[str]:
     """Return display names of missing required Python packages."""
     required = [
         ("pymupdf", "PyMuPDF"),
@@ -18,6 +18,8 @@ def check_dependencies(require_gui: bool = True) -> List[str]:
     ]
     if require_gui:
         required.append(("customtkinter", "CustomTkinter"))
+    if require_web:
+        required.extend([("fastapi", "FastAPI"), ("uvicorn", "Uvicorn")])
 
     missing = []
     for module, display_name in required:
@@ -39,12 +41,46 @@ def setup_logging(debug: bool = False) -> logging.Logger:
 
 
 def _add_pdf_and_text_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("pdfs", nargs="*", help="Input PDF file path(s)")
-    parser.add_argument("--pdf", nargs="+", dest="pdf_flag", help="Input PDF file path(s)")
-    parser.add_argument("-t", "--text", help="Word or phrase to search and highlight")
+    parser.add_argument(
+        "pdfs",
+        nargs="*",
+        help="Input PDF file path(s), HTTP(S) PDF URL(s), or arXiv ID(s) (e.g. 1706.03762)",
+    )
+    parser.add_argument(
+        "--pdf",
+        nargs="+",
+        dest="pdf_flag",
+        help="Input PDF file path(s), HTTP(S) PDF URL(s), or arXiv ID(s)",
+    )
+    parser.add_argument("-t", "--text", help="Word, phrase, or regex pattern to search and highlight")
+    parser.add_argument(
+        "--whole-word",
+        action="store_true",
+        default=False,
+        help="Match whole words only (avoids substring hits like 'cat' inside 'education')",
+    )
+    parser.add_argument(
+        "--case-sensitive",
+        action="store_true",
+        default=False,
+        help="Perform case-sensitive text matching",
+    )
+    parser.add_argument(
+        "--regex",
+        action="store_true",
+        default=False,
+        help="Interpret --text as a regular expression",
+    )
 
 
 def _add_visual_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--style-preset",
+        help=(
+            "Named accessible/visual style preset: paper, high-contrast-light, "
+            "high-contrast-dark, colorblind-safe, sepia-focus, midnight"
+        ),
+    )
     parser.add_argument(
         "--orientation",
         help="Video aspect ratio: 16:9 (landscape) or 9:16 (portrait)",
@@ -134,6 +170,12 @@ def _add_visual_args(parser: argparse.ArgumentParser) -> None:
         help="Paper grain blend opacity in [0.0, 1.0] (default: 0.06)",
     )
     parser.add_argument(
+        "--citation",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Overlay a subtle filename & page badge in the corner (--no-citation to disable)",
+    )
+    parser.add_argument(
         "--preset",
         help="Path to quickcommand.txt preset file used as base settings",
     )
@@ -144,8 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="paper-animator",
         description=(
-            "Highlight searched text across PDFs and render animated MP4 videos or preview frames.\n"
-            "Run with no arguments (or `paper-animator gui`) to launch the desktop GUI."
+            "Highlight searched text across PDFs or arXiv papers and render animated MP4/GIF/WebM videos.\n"
+            "Run with no arguments (or `paper-animator gui`) to launch the desktop GUI,\n"
+            "or `paper-animator web` to launch the browser-based web app."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -157,7 +200,7 @@ def build_parser() -> argparse.ArgumentParser:
     # search
     p_search = subparsers.add_parser(
         "search",
-        help="Search PDF(s) for matching text occurrences without rendering video",
+        help="Search PDF(s) or arXiv papers for matching text occurrences without rendering video",
     )
     _add_pdf_and_text_args(p_search)
     p_search.add_argument(
@@ -208,10 +251,17 @@ def build_parser() -> argparse.ArgumentParser:
     # render
     p_render = subparsers.add_parser(
         "render",
-        help="Render matched PDF occurrences into an H.264 MP4 video",
+        help="Render matched PDF occurrences into an MP4, GIF, or WebM animation",
     )
     _add_pdf_and_text_args(p_render)
-    p_render.add_argument("-o", "--output", help="Output MP4 file path")
+    p_render.add_argument("-o", "--output", help="Output file path (.mp4, .gif, or .webm)")
+    p_render.add_argument(
+        "--format",
+        dest="output_format",
+        choices=["mp4", "gif", "webm"],
+        default=None,
+        help="Explicit output format (auto-detected from -o extension when omitted)",
+    )
     p_render.add_argument("--wps", type=float, help="Words/frames per second (default: 1.5)")
     p_render.add_argument("--fps", type=int, default=24, help="Output video frame rate (default: 24)")
     p_render.add_argument(
@@ -227,6 +277,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--hold-last",
         type=float,
         help="Duration in seconds for the final cut (overrides --wps on last frame)",
+    )
+    p_render.add_argument(
+        "--transition",
+        default="cut",
+        help="Transition between frames: cut, crossfade, or ken-burns (default: cut)",
+    )
+    p_render.add_argument(
+        "--transition-duration",
+        type=float,
+        default=0.15,
+        help="Crossfade duration in seconds (default: 0.15)",
+    )
+    p_render.add_argument(
+        "--subtitles",
+        help="Export captions/transcript as 'srt', 'vtt', or an explicit .srt/.vtt file path",
     )
     p_render.add_argument("--audio", help="Optional audio file played on each transition")
     p_render.add_argument(
@@ -246,6 +311,13 @@ def build_parser() -> argparse.ArgumentParser:
     # gui
     p_gui = subparsers.add_parser("gui", help="Launch the CustomTkinter desktop application")
     p_gui.add_argument("--debug", action="store_true", default=argparse.SUPPRESS, help="Enable verbose debug logging on stderr")
+
+    # web
+    p_web = subparsers.add_parser("web", help="Launch the browser-based Paper Animator web app")
+    p_web.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1)")
+    p_web.add_argument("--port", type=int, default=8000, help="Port to listen on (default: 8000)")
+    p_web.add_argument("--no-open", action="store_true", help="Do not automatically open the browser")
+    p_web.add_argument("--debug", action="store_true", default=argparse.SUPPRESS, help="Enable verbose debug logging on stderr")
 
     # skill
     p_skill = subparsers.add_parser(
@@ -293,7 +365,7 @@ def build_legacy_parser() -> argparse.ArgumentParser:
     parser.add_argument("-c", "--cli", action="store_true", help="Run in command-line mode")
     parser.add_argument("--no-interactive", action="store_true", help="Fail instead of prompting when stdin is interactive")
     parser.add_argument("--debug", action="store_true", help="Enable verbose debug logging")
-    parser.add_argument("--pdf", nargs="+", help="Input PDF file(s) for CLI mode")
+    parser.add_argument("--pdf", nargs="+", help="Input PDF file(s) or arXiv/URL(s) for CLI mode")
     parser.add_argument("--text", help="Text to search and highlight in CLI mode")
     parser.add_argument("-o", "--output", help="Output MP4 path in CLI mode")
     parser.add_argument("--wps", type=float, help="Words/frames per second")
@@ -327,6 +399,7 @@ def _collect_pdfs(args: argparse.Namespace) -> List[str]:
 
 def _extract_visual_kwargs(args: argparse.Namespace) -> Dict[str, object]:
     return {
+        "style_preset": args.style_preset,
         "dark_theme": args.dark,
         "bg_color": args.bg_color,
         "text_color": args.text_color,
@@ -345,6 +418,7 @@ def _extract_visual_kwargs(args: argparse.Namespace) -> Dict[str, object]:
         "radial_clear": args.radial_clear,
         "size_multiplier": args.highlight_size,
         "zoom": args.zoom,
+        "show_citation": args.citation,
     }
 
 
@@ -359,7 +433,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         missing = check_dependencies(require_gui=False)
         if missing:
             print("Missing required dependencies:", ", ".join(missing), file=sys.stderr)
-            print("Install them with: pip install -r requirements.txt", file=sys.stderr)
+            print("Install them with: pip install paper-animator", file=sys.stderr)
             return 1
 
         from paper_animator.cli.commands import run_cli_mode
@@ -403,16 +477,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
 
     require_gui = subcommand == "gui"
-    missing = check_dependencies(require_gui=require_gui)
+    require_web = subcommand == "web"
+    missing = check_dependencies(require_gui=require_gui, require_web=require_web)
     if missing:
         print("Missing required dependencies:", ", ".join(missing), file=sys.stderr)
-        print("Install them with: pip install -r requirements.txt", file=sys.stderr)
+        if require_gui:
+            print('Install desktop GUI support with: pip install "paper-animator[gui]"', file=sys.stderr)
+        elif require_web:
+            print('Install web app support with: pip install "paper-animator[web]"', file=sys.stderr)
+        else:
+            print("Install them with: pip install -r requirements.txt", file=sys.stderr)
         return 1
 
     if subcommand == "gui":
         from paper_animator.gui import launch_gui
 
         return launch_gui()
+
+    if subcommand == "web":
+        from paper_animator.web import launch_web
+
+        return launch_web(host=args.host, port=args.port, open_browser=not args.no_open)
 
     from paper_animator.cli.commands import (
         run_preview_command,
@@ -426,6 +511,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             search_text=args.text,
             max_matches=args.max_matches,
             context_chars=args.context_chars,
+            whole_word=args.whole_word,
+            case_sensitive=args.case_sensitive,
+            regex=args.regex,
             as_json=args.json,
         )
 
@@ -437,6 +525,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             indices=args.indices,
             limit=args.limit,
             full_res=args.full_res,
+            whole_word=args.whole_word,
+            case_sensitive=args.case_sensitive,
+            regex=args.regex,
             settings_kwargs=_extract_visual_kwargs(args),
             preset_path=args.preset,
             as_json=args.json,
@@ -447,6 +538,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             pdf_paths=_collect_pdfs(args),
             search_text=args.text,
             output_path=args.output,
+            output_format=args.output_format,
             wps=args.wps,
             fps=args.fps,
             audio_path=args.audio,
@@ -455,6 +547,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             durations=args.durations,
             hold_first=args.hold_first,
             hold_last=args.hold_last,
+            transition=args.transition,
+            transition_duration=args.transition_duration,
+            subtitles=args.subtitles,
+            whole_word=args.whole_word,
+            case_sensitive=args.case_sensitive,
+            regex=args.regex,
             settings_kwargs=_extract_visual_kwargs(args),
             preset_path=args.preset,
             as_json=args.json,

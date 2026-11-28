@@ -2,7 +2,7 @@ import re
 from typing import Optional, Tuple
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 GAUSSIAN_RADII = {"Low": 2, "Medium": 5, "High": 10}
 RADIAL_RADII = {"Low": 4, "Medium": 8, "High": 15}
@@ -116,16 +116,169 @@ def color_luminance(rgb: Tuple[int, int, int]) -> float:
     return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
 
 
+def relative_luminance(rgb: Tuple[int, int, int]) -> float:
+    """Return WCAG 2.1 linearized relative luminance in [0.0, 1.0]."""
+    def _linearize(channel: int) -> float:
+        s = max(0.0, min(1.0, channel / 255.0))
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (_linearize(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(rgb1: Tuple[int, int, int], rgb2: Tuple[int, int, int]) -> float:
+    """Return WCAG 2.1 contrast ratio between two RGB colors in [1.0, 21.0]."""
+    l1 = relative_luminance(rgb1)
+    l2 = relative_luminance(rgb2)
+    lighter, darker = (l1, l2) if l1 >= l2 else (l2, l1)
+    return round((lighter + 0.05) / (darker + 0.05), 2)
+
+
+def evaluate_contrast(settings: dict) -> dict:
+    """Evaluate WCAG AA/AAA text-vs-background contrast for a settings dictionary."""
+    dark_theme = bool(settings.get("dark_theme"))
+    bg = settings.get("bg_color")
+    text = settings.get("text_color")
+
+    if bg is None:
+        eff_bg: Tuple[int, int, int] = (0, 0, 0) if dark_theme else (255, 255, 255)
+    else:
+        eff_bg = tuple(int(c) for c in bg)  # type: ignore[assignment]
+
+    if text is None:
+        eff_text: Tuple[int, int, int] = (255, 255, 255) if dark_theme else (0, 0, 0)
+    else:
+        eff_text = tuple(int(c) for c in text)  # type: ignore[assignment]
+
+    ratio = contrast_ratio(eff_text, eff_bg)
+    wcag_aa = ratio >= 4.5
+    wcag_aaa = ratio >= 7.0
+    warning = None
+    if not wcag_aa:
+        warning = (
+            f"Low text/background contrast ratio ({ratio:.2f}:1, below WCAG AA 4.5:1). "
+            "Consider choosing a high-contrast preset or adjusting text/background colors."
+        )
+    return {
+        "ratio": ratio,
+        "wcag_aa": wcag_aa,
+        "wcag_aaa": wcag_aaa,
+        "bg_color": format_hex_rgb(eff_bg),
+        "text_color": format_hex_rgb(eff_text),
+        "warning": warning,
+    }
+
+
 def format_hex_rgb(rgb: Tuple[int, int, int]) -> str:
     """Format an (R, G, B) tuple as '#rrggbb'."""
     return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
 
 
+ACCESSIBLE_PRESETS: dict[str, dict] = {
+    "paper": {
+        "label": "Warm Paper (Editorial)",
+        "description": "Cream paper background with dark slate ink and soft yellow highlight (WCAG AAA)",
+        "dark_theme": False,
+        "bg_color": "#f5ebd6",
+        "text_color": "#1e293b",
+        "highlight": True,
+        "highlight_color": "#fde047",
+        "highlight_opacity": 0.45,
+        "blur_type": "Radial (Center Clear)",
+        "blur_intensity": "Medium",
+        "paper": True,
+        "chromatic": False,
+    },
+    "high-contrast-light": {
+        "label": "High Contrast Light (AAA)",
+        "description": "Pure black text on white background with vivid yellow highlight (21:1)",
+        "dark_theme": False,
+        "bg_color": "#ffffff",
+        "text_color": "#000000",
+        "highlight": True,
+        "highlight_color": "#facc15",
+        "highlight_opacity": 0.5,
+        "blur_type": "None",
+        "blur_intensity": "Low",
+        "paper": False,
+        "chromatic": False,
+    },
+    "high-contrast-dark": {
+        "label": "High Contrast Dark (AAA)",
+        "description": "Crisp white text on deep charcoal with bright sky highlight (19:1)",
+        "dark_theme": True,
+        "bg_color": "#0b0f19",
+        "text_color": "#ffffff",
+        "highlight": True,
+        "highlight_color": "#38bdf8",
+        "highlight_opacity": 0.45,
+        "blur_type": "None",
+        "blur_intensity": "Low",
+        "paper": False,
+        "chromatic": False,
+    },
+    "colorblind-safe": {
+        "label": "Colorblind-Safe (Okabe-Ito)",
+        "description": "High-contrast warm white paper with Okabe-Ito amber highlight",
+        "dark_theme": False,
+        "bg_color": "#fafaf9",
+        "text_color": "#111827",
+        "highlight": True,
+        "highlight_color": "#e69f00",
+        "highlight_opacity": 0.42,
+        "blur_type": "Radial (Center Clear)",
+        "blur_intensity": "Low",
+        "paper": False,
+        "chromatic": False,
+    },
+    "sepia-focus": {
+        "label": "Sepia Focus (Low Glare)",
+        "description": "Reduced-glare sepia paper with dark espresso text and subtle radial blur",
+        "dark_theme": False,
+        "bg_color": "#f4ecd8",
+        "text_color": "#2c2416",
+        "highlight": True,
+        "highlight_color": "#f59e0b",
+        "highlight_opacity": 0.40,
+        "blur_type": "Radial (Center Clear)",
+        "blur_intensity": "Medium",
+        "paper": True,
+        "chromatic": False,
+    },
+    "midnight": {
+        "label": "Midnight Slate",
+        "description": "Deep navy background with soft light text and cobalt highlight",
+        "dark_theme": True,
+        "bg_color": "#0f172a",
+        "text_color": "#e2e8f0",
+        "highlight": True,
+        "highlight_color": "#3b82f6",
+        "highlight_opacity": 0.48,
+        "blur_type": "Radial (Center Clear)",
+        "blur_intensity": "Low",
+        "paper": False,
+        "chromatic": False,
+    },
+}
+
+
+def get_preset(name: str) -> dict:
+    """Return a copy of a named accessible/visual preset."""
+    key = name.strip().lower().replace("_", "-").replace(" ", "-")
+    if key not in ACCESSIBLE_PRESETS:
+        valid = ", ".join(sorted(ACCESSIBLE_PRESETS))
+        raise ValueError(f"Unknown style preset '{name}'. Choose from: {valid}.")
+    return dict(ACCESSIBLE_PRESETS[key])
+
+
 class EffectsProcessor:
     """Applies visual effects to rendered PDF text frames."""
 
+    MAX_RADIAL_MASK_CACHE = 16
+
     def __init__(self, seed: int | None = None):
         self._rng = np.random.default_rng(seed)
+        self._radial_mask_cache: dict[Tuple[int, int, float], Image.Image] = {}
 
     def apply_all_effects(
         self,
@@ -133,6 +286,7 @@ class EffectsProcessor:
         text_width: float,
         text_height: float,
         settings: dict,
+        citation_text: Optional[str] = None,
     ) -> Image.Image:
         """Apply configured visual effects to a frame."""
         img = self._apply_color_theme(img, settings)
@@ -165,6 +319,9 @@ class EffectsProcessor:
             paper_intensity = float(settings.get("paper_intensity", 0.06))
             if paper_intensity > 0:
                 img = self._apply_paper_texture(img, intensity=paper_intensity)
+
+        if settings.get("show_citation") and citation_text:
+            img = self._apply_citation_badge(img, citation_text, settings)
 
         return img
 
@@ -224,6 +381,26 @@ class EffectsProcessor:
         blurred = (csum[kernel_size:] - csum[:-kernel_size]) / kernel_size
         return Image.fromarray(np.clip(blurred, 0, 255).astype(np.uint8))
 
+    def _get_radial_mask(self, width: int, height: int, clear_zone: float) -> Image.Image:
+        key = (width, height, round(clear_zone, 4))
+        cached = self._radial_mask_cache.get(key)
+        if cached is not None:
+            return cached
+
+        y_grid, x_grid = np.ogrid[:height, :width]
+        cx, cy = width / 2.0, height / 2.0
+        dist = np.sqrt((x_grid - cx) ** 2 + (y_grid - cy) ** 2)
+        max_dist = np.sqrt(cx ** 2 + cy ** 2) or 1.0
+        normalized = dist / max_dist
+        mask_arr = (np.clip((normalized - clear_zone) * 3.0, 0.0, 1.0) * 255.0).astype(np.uint8)
+        mask_img = Image.fromarray(mask_arr)
+
+        if len(self._radial_mask_cache) >= self.MAX_RADIAL_MASK_CACHE:
+            oldest_key = next(iter(self._radial_mask_cache))
+            del self._radial_mask_cache[oldest_key]
+        self._radial_mask_cache[key] = mask_img
+        return mask_img
+
     def _apply_radial_blur(
         self,
         img: Image.Image,
@@ -236,14 +413,62 @@ class EffectsProcessor:
         blurred_img = img.filter(ImageFilter.GaussianBlur(radius=radius))
 
         w, h = img.size
-        y_grid, x_grid = np.ogrid[:h, :w]
-        cx, cy = w / 2.0, h / 2.0
-        dist = np.sqrt((x_grid - cx) ** 2 + (y_grid - cy) ** 2)
-        max_dist = np.sqrt(cx ** 2 + cy ** 2) or 1.0
-        normalized = dist / max_dist
-        mask_arr = (np.clip((normalized - clear_zone) * 3.0, 0.0, 1.0) * 255.0).astype(np.uint8)
-        mask_img = Image.fromarray(mask_arr)
+        mask_img = self._get_radial_mask(w, h, clear_zone)
         return Image.composite(blurred_img, img, mask_img)
+
+    @staticmethod
+    def _load_badge_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+        for candidate in (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+            "arial.ttf",
+        ):
+            try:
+                return ImageFont.truetype(candidate, size=size)
+            except OSError:
+                continue
+        try:
+            return ImageFont.load_default(size=size)
+        except TypeError:
+            return ImageFont.load_default()
+
+    def _apply_citation_badge(
+        self,
+        img: Image.Image,
+        citation_text: str,
+        settings: dict,
+    ) -> Image.Image:
+        """Draw a subtle high-contrast citation/page badge in the bottom-right corner."""
+        w, h = img.size
+        font_size = max(14, int(min(w, h) * 0.026))
+        font = self._load_badge_font(font_size)
+
+        draw = ImageDraw.Draw(img, "RGBA")
+        bbox = draw.textbbox((0, 0), citation_text, font=font)
+        text_w = bbox[2] - bbox[0]
+        text_h = bbox[3] - bbox[1]
+
+        pad_x = max(10, int(font_size * 0.65))
+        pad_y = max(6, int(font_size * 0.35))
+        margin = max(14, int(min(w, h) * 0.025))
+
+        x1 = w - margin
+        y1 = h - margin
+        x0 = max(margin, x1 - text_w - 2 * pad_x)
+        y0 = max(margin, y1 - text_h - 2 * pad_y)
+
+        dark_theme = bool(settings.get("dark_theme"))
+        if dark_theme:
+            pill_bg = (248, 250, 252, 215)
+            pill_fg = (15, 23, 42, 255)
+        else:
+            pill_bg = (15, 23, 42, 215)
+            pill_fg = (248, 250, 252, 255)
+
+        radius = max(6, int(font_size * 0.45))
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=pill_bg)
+        draw.text((x0 + pad_x - bbox[0], y0 + pad_y - bbox[1]), citation_text, font=font, fill=pill_fg)
+        return img
 
     def _apply_highlight(
         self,

@@ -10,31 +10,25 @@ from paper_animator.config import QuickCommandConfig
 from paper_animator.core import (
     PDFProcessor,
     VideoRenderer,
+    check_photosensitive_warning,
     color_luminance,
+    evaluate_contrast,
     format_hex_rgb,
+    get_preset,
     normalize_blur_intensity,
     normalize_blur_type,
     normalize_orientation,
+    normalize_output_format,
+    normalize_transition,
     parse_color,
+    resolve_pdf_sources,
+    write_subtitles,
 )
 
 
 def validate_pdf_paths(pdf_paths: Sequence[str]) -> List[str]:
-    """Validate that input PDF paths exist, are files, and end with .pdf."""
-    if not pdf_paths:
-        raise ValueError("At least one PDF file is required (--pdf or positional path).")
-
-    validated: List[str] = []
-    for raw_path in pdf_paths:
-        path = str(raw_path)
-        if not os.path.exists(path):
-            raise ValueError(f"PDF file not found: {path}")
-        if not os.path.isfile(path):
-            raise ValueError(f"PDF path is not a file: {path}")
-        if not path.lower().endswith(".pdf"):
-            raise ValueError(f"File must be a PDF: {path}")
-        validated.append(path)
-    return validated
+    """Validate local PDF paths and resolve/download remote PDF URLs or arXiv IDs."""
+    return resolve_pdf_sources(pdf_paths)
 
 
 def resolve_skill_file() -> Path:
@@ -84,6 +78,7 @@ def serialize_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
 def build_render_settings(
     base_config: Optional[Dict[str, Any]] = None,
     *,
+    style_preset: Optional[str] = None,
     dark_theme: Optional[bool] = None,
     bg_color: Optional[str] = None,
     text_color: Optional[str] = None,
@@ -102,12 +97,17 @@ def build_render_settings(
     radial_clear: Optional[float] = None,
     size_multiplier: Optional[float] = None,
     zoom: Optional[float] = None,
+    show_citation: Optional[bool] = None,
     preview_mode: bool = False,
 ) -> Dict[str, Any]:
     """Merge base preset/default settings with explicit CLI overrides."""
     base = QuickCommandConfig.DEFAULT_CONFIG.copy()
     if base_config:
         base.update(base_config)
+
+    if style_preset is not None:
+        preset_cfg = get_preset(style_preset)
+        base.update(preset_cfg)
 
     resolved_orientation = normalize_orientation(
         orientation if orientation is not None else str(base["orientation"])
@@ -123,29 +123,41 @@ def build_render_settings(
     if resolved_size <= 0:
         raise ValueError(f"--highlight-size must be positive, got {resolved_size}")
 
-    resolved_zoom = float(zoom if zoom is not None else 4.0)
+    resolved_zoom = float(zoom if zoom is not None else base.get("zoom", 4.0))
     if resolved_zoom <= 0:
         raise ValueError(f"--zoom must be positive, got {resolved_zoom}")
 
+    effective_bg_raw = bg_color if bg_color is not None else base.get("bg_color")
     parsed_bg: Optional[Tuple[int, int, int]] = None
-    if bg_color is not None:
-        parsed_bg, _ = parse_color(bg_color)
+    if effective_bg_raw is not None:
+        if isinstance(effective_bg_raw, str):
+            parsed_bg, _ = parse_color(effective_bg_raw)
+        else:
+            parsed_bg = tuple(int(c) for c in effective_bg_raw)  # type: ignore[assignment]
 
+    effective_text_raw = text_color if text_color is not None else base.get("text_color")
     parsed_text: Optional[Tuple[int, int, int]] = None
-    if text_color is not None:
-        parsed_text, _ = parse_color(text_color)
+    if effective_text_raw is not None:
+        if isinstance(effective_text_raw, str):
+            parsed_text, _ = parse_color(effective_text_raw)
+        else:
+            parsed_text = tuple(int(c) for c in effective_text_raw)  # type: ignore[assignment]
 
     if dark_theme is not None:
         resolved_dark = bool(dark_theme)
-    elif parsed_bg is not None and parsed_text is None:
-        resolved_dark = color_luminance(parsed_bg) < 128.0
+    elif bg_color is not None and text_color is None and style_preset is None:
+        resolved_dark = color_luminance(parsed_bg) < 128.0 if parsed_bg is not None else bool(base["dark_theme"])
     else:
         resolved_dark = bool(base["dark_theme"])
 
+    effective_hl_raw = highlight_color if highlight_color is not None else base.get("highlight_color")
     parsed_hl_rgb: Optional[Tuple[int, int, int]] = None
     hl_alpha_from_hex: Optional[float] = None
-    if highlight_color is not None:
-        parsed_hl_rgb, hl_alpha_from_hex = parse_color(highlight_color)
+    if effective_hl_raw is not None:
+        if isinstance(effective_hl_raw, str):
+            parsed_hl_rgb, hl_alpha_from_hex = parse_color(effective_hl_raw)
+        else:
+            parsed_hl_rgb = tuple(int(c) for c in effective_hl_raw)  # type: ignore[assignment]
 
     resolved_hl_opacity: Optional[float] = None
     if highlight_opacity is not None:
@@ -154,6 +166,8 @@ def build_render_settings(
         resolved_hl_opacity = float(highlight_opacity)
     elif hl_alpha_from_hex is not None:
         resolved_hl_opacity = hl_alpha_from_hex
+    elif base.get("highlight_opacity") is not None:
+        resolved_hl_opacity = float(base["highlight_opacity"])
 
     if highlight_radius is not None and highlight_radius < 0:
         raise ValueError(f"--highlight-radius must be >= 0, got {highlight_radius}")
@@ -188,6 +202,12 @@ def build_render_settings(
         else (True if (paper_intensity is not None and paper_intensity > 0) else bool(base["paper"]))
     )
 
+    resolved_citation = (
+        bool(show_citation)
+        if show_citation is not None
+        else bool(base.get("show_citation", False))
+    )
+
     settings: Dict[str, Any] = {
         "dark_theme": resolved_dark,
         "bg_color": parsed_bg,
@@ -207,6 +227,7 @@ def build_render_settings(
         "radial_clear": resolved_radial_clear,
         "size_multiplier": resolved_size,
         "zoom": resolved_zoom,
+        "show_citation": resolved_citation,
         "preview_mode": preview_mode,
     }
     return settings
@@ -218,6 +239,9 @@ def run_search_command(
     *,
     max_matches: Optional[int] = None,
     context_chars: int = 120,
+    whole_word: bool = False,
+    case_sensitive: bool = False,
+    regex: bool = False,
     as_json: bool = False,
 ) -> int:
     """Search PDFs for text matches and return structured locations/context."""
@@ -229,16 +253,19 @@ def run_search_command(
             raise ValueError("--max-matches must be >= 0.")
         if context_chars < 0:
             raise ValueError("--context-chars must be >= 0.")
+
+        processor = PDFProcessor()
+        result = processor.search_pdfs(
+            validated_pdfs,
+            search_text,
+            max_matches=max_matches,
+            context_chars=context_chars,
+            whole_word=whole_word,
+            case_sensitive=case_sensitive,
+            regex=regex,
+        )
     except ValueError as e:
         return emit_error("search", str(e), as_json=as_json)
-
-    processor = PDFProcessor()
-    result = processor.search_pdfs(
-        validated_pdfs,
-        search_text,
-        max_matches=max_matches,
-        context_chars=context_chars,
-    )
 
     file_errors = [f for f in result.files if f.error]
     if file_errors and len(file_errors) == len(result.files):
@@ -254,7 +281,8 @@ def run_search_command(
     print(f"Total matches: {result.total_matches}" + (" (showing truncated list)" if result.truncated else ""))
     for f in result.files:
         suffix = f" [ERROR: {f.error}]" if f.error else ""
-        print(f"  - {f.path} ({f.pages} page(s), {f.matches} match(es)){suffix}")
+        warn = f" [WARNING: {f.warning}]" if f.warning else ""
+        print(f"  - {f.path} ({f.pages} page(s), {f.matches} match(es)){suffix}{warn}")
 
     if result.matches:
         print("\nMatches:")
@@ -360,6 +388,9 @@ def run_preview_command(
     indices: Optional[str] = None,
     limit: int = 1,
     full_res: bool = False,
+    whole_word: bool = False,
+    case_sensitive: bool = False,
+    regex: bool = False,
     settings_kwargs: Optional[Dict[str, Any]] = None,
     preset_path: Optional[str] = None,
     as_json: bool = False,
@@ -381,11 +412,20 @@ def run_preview_command(
             **(settings_kwargs or {}),
             preview_mode=not full_res,
         )
+
+        processor = PDFProcessor()
+        search_summary = processor.search_pdfs(
+            validated_pdfs,
+            search_text,
+            max_matches=0,
+            context_chars=0,
+            whole_word=whole_word,
+            case_sensitive=case_sensitive,
+            regex=regex,
+        )
     except ValueError as e:
         return emit_error("preview", str(e), as_json=as_json)
 
-    processor = PDFProcessor()
-    search_summary = processor.search_pdfs(validated_pdfs, search_text, max_matches=0, context_chars=0)
     if search_summary.total_matches == 0:
         return emit_error("preview", f"No matches found for '{search_text}'.", as_json=as_json)
 
@@ -404,6 +444,9 @@ def run_preview_command(
         search_text,
         settings,
         frame_indices=selected_indices,
+        whole_word=whole_word,
+        case_sensitive=case_sensitive,
+        regex=regex,
     )
     if not frames:
         return emit_error("preview", "Failed to render preview frames.", as_json=as_json)
@@ -439,6 +482,7 @@ def run_preview_command(
 
     resolution = list(PDFProcessor.resolve_frame_size(settings))
     public_settings = serialize_settings(settings)
+    contrast = evaluate_contrast(settings)
 
     if as_json:
         emit_json(
@@ -451,6 +495,7 @@ def run_preview_command(
                 "rendered_indices": selected_indices,
                 "resolution": resolution,
                 "files": written_files,
+                "contrast": contrast,
                 "settings": public_settings,
             }
         )
@@ -462,6 +507,8 @@ def run_preview_command(
     )
     for path in written_files:
         print(f"  - {path}")
+    if contrast.get("warning"):
+        print(f"Warning: {contrast['warning']}", file=sys.stderr)
     return 0
 
 
@@ -470,6 +517,7 @@ def run_render_command(
     search_text: Optional[str],
     *,
     output_path: Optional[str] = None,
+    output_format: Optional[str] = None,
     wps: Optional[float] = None,
     fps: int = 24,
     audio_path: Optional[str] = None,
@@ -478,11 +526,17 @@ def run_render_command(
     durations: Optional[str] = None,
     hold_first: Optional[float] = None,
     hold_last: Optional[float] = None,
+    transition: str = "cut",
+    transition_duration: float = 0.15,
+    subtitles: Optional[str] = None,
+    whole_word: bool = False,
+    case_sensitive: bool = False,
+    regex: bool = False,
     settings_kwargs: Optional[Dict[str, Any]] = None,
     preset_path: Optional[str] = None,
     as_json: bool = False,
 ) -> int:
-    """Render matched PDF frames into an H.264 MP4 video."""
+    """Render matched PDF frames into an MP4, WebM, or GIF animation."""
     try:
         validated_pdfs = validate_pdf_paths(pdf_paths)
         if not search_text or not search_text.strip():
@@ -512,6 +566,10 @@ def run_render_command(
         if max_frames is not None and max_frames <= 0:
             raise ValueError(f"--max-frames must be positive, got {max_frames}")
 
+        resolved_transition = normalize_transition(transition)
+        if transition_duration < 0:
+            raise ValueError(f"--transition-duration must be >= 0, got {transition_duration}")
+
         resolved_audio: Optional[str] = None
         if audio_path is not None:
             if audio_path.strip():
@@ -523,12 +581,23 @@ def run_render_command(
             if os.path.isfile(candidate):
                 resolved_audio = candidate
 
-        resolved_output = output_path or str(Path(validated_pdfs[0]).with_suffix(".mp4"))
+        default_ext = f".{output_format.strip().lower().lstrip('.')}" if output_format else ".mp4"
+        resolved_output = output_path or str(Path(validated_pdfs[0]).with_suffix(default_ext))
+        resolved_format = normalize_output_format(output_format, resolved_output)
+
+        processor = PDFProcessor()
+        search_summary = processor.search_pdfs(
+            validated_pdfs,
+            search_text,
+            max_matches=0,
+            context_chars=0,
+            whole_word=whole_word,
+            case_sensitive=case_sensitive,
+            regex=regex,
+        )
     except ValueError as e:
         return emit_error("render", str(e), as_json=as_json)
 
-    processor = PDFProcessor()
-    search_summary = processor.search_pdfs(validated_pdfs, search_text, max_matches=0, context_chars=0)
     if search_summary.total_matches == 0:
         return emit_error("render", f"No matches found for '{search_text}'.", as_json=as_json)
 
@@ -557,14 +626,23 @@ def run_render_command(
         return emit_error("render", str(e), as_json=as_json)
 
     progress_cb = None if as_json else (lambda msg: print(f"  {msg}"))
-    frames = processor.get_frames(
+    records = []
+    frames = []
+    for rec, frame in processor.iter_frames(
         validated_pdfs,
         search_text,
         settings,
         progress_callback=progress_cb,
         max_frames=max_frames,
         frame_indices=selected_indices,
-    )
+        whole_word=whole_word,
+        case_sensitive=case_sensitive,
+        regex=regex,
+        context_chars=120 if subtitles else 0,
+    ):
+        records.append(rec)
+        frames.append(frame)
+
     if not frames:
         return emit_error("render", "No frames were generated.", as_json=as_json)
 
@@ -572,7 +650,7 @@ def run_render_command(
         frame_durations = frame_durations[: len(frames)]
 
     if not as_json:
-        print(f"Generated {len(frames)} frames. Rendering video...")
+        print(f"Generated {len(frames)} frames. Rendering {resolved_format.upper()}...")
 
     renderer = VideoRenderer()
     success = renderer.save_video(
@@ -582,15 +660,42 @@ def run_render_command(
         wps=resolved_wps,
         fps=fps,
         durations=frame_durations,
+        output_format=resolved_format,
+        transition=resolved_transition,
+        transition_duration=transition_duration,
     )
     if not success:
         return emit_error("render", "Video rendering failed.", as_json=as_json)
+
+    written_subtitles: Optional[str] = None
+    if subtitles:
+        sub_arg = subtitles.strip()
+        try:
+            if sub_arg.lower() in ("srt", "vtt"):
+                sub_path = Path(resolved_output).with_suffix(f".{sub_arg.lower()}")
+                written = write_subtitles(sub_path, records, frame_durations, fmt=sub_arg.lower())
+            else:
+                written = write_subtitles(sub_arg, records, frame_durations)
+            written_subtitles = str(written)
+        except ValueError as e:
+            return emit_error("render", str(e), as_json=as_json)
 
     duration_seconds = round(sum(frame_durations), 3)
     resolution = list(PDFProcessor.resolve_frame_size(settings))
     public_settings = serialize_settings(settings)
     rendered_indices = selected_indices if selected_indices is not None else list(range(len(frames)))
     truncated = len(frames) < search_summary.total_matches
+    contrast = evaluate_contrast(settings)
+
+    warnings: List[str] = []
+    photo_warn = check_photosensitive_warning(resolved_wps, frame_durations)
+    if photo_warn:
+        warnings.append(photo_warn)
+    if contrast.get("warning"):
+        warnings.append(str(contrast["warning"]))
+    for f in search_summary.files:
+        if f.warning:
+            warnings.append(f"{Path(f.path).name}: {f.warning}")
 
     if as_json:
         emit_json(
@@ -600,6 +705,9 @@ def run_render_command(
                 "query": search_text,
                 "input_pdfs": validated_pdfs,
                 "output": resolved_output,
+                "format": resolved_format,
+                "transition": resolved_transition,
+                "subtitles": written_subtitles,
                 "frames": len(frames),
                 "total_matches": search_summary.total_matches,
                 "rendered_indices": rendered_indices,
@@ -610,12 +718,18 @@ def run_render_command(
                 "duration_seconds": duration_seconds,
                 "resolution": resolution,
                 "audio_path": resolved_audio,
+                "contrast": contrast,
+                "warnings": warnings,
                 "settings": public_settings,
             }
         )
         return 0
 
     print(f"Video saved to: {resolved_output} ({len(frames)} frames, {duration_seconds:.2f}s)")
+    if written_subtitles:
+        print(f"Subtitles saved to: {written_subtitles}")
+    for w in warnings:
+        print(f"Warning: {w}", file=sys.stderr)
     return 0
 
 
@@ -736,7 +850,7 @@ def run_cli_mode(
         print(f"  Audio File:     {config['audio_path'] or '(none)'}")
         print()
 
-        pdf_input = input("Enter PDF file path: ").strip().strip('"')
+        pdf_input = input("Enter PDF file path or arXiv/URL: ").strip().strip('"')
         if not pdf_input:
             print("Error: No PDF file specified.")
             return 1

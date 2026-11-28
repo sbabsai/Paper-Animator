@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paper Animator — Accessible PDF &amp; arXiv Video Studio</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-text: #ffffff;
+      --success: #047857;
+      --warn-bg: #fef3c7;
+      --warn-border: #d97706;
+      --warn-text: #78350f;
+      --danger-bg: #fee2e2;
+      --danger-border: #dc2626;
+      --danger-text: #7f1d1d;
+      --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.45);
+      --radius: 12px;
+      --font-scale: 1;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="system"] {
+        --bg: #0b0f19;
+        --surface: #131a2a;
+        --surface-alt: #1c2539;
+        --border: #2e3b55;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #3b82f6;
+        --accent-hover: #60a5fa;
+        --accent-text: #ffffff;
+        --success: #10b981;
+        --warn-bg: #451a03;
+        --warn-border: #f59e0b;
+        --warn-text: #fde68a;
+        --danger-bg: #450a0a;
+        --danger-border: #ef4444;
+        --danger-text: #fecaca;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0b0f19;
+      --surface: #131a2a;
+      --surface-alt: #1c2539;
+      --border: #2e3b55;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --accent-text: #ffffff;
+      --success: #10b981;
+      --warn-bg: #451a03;
+      --warn-border: #f59e0b;
+      --warn-text: #fde68a;
+      --danger-bg: #450a0a;
+      --danger-border: #ef4444;
+      --danger-text: #fecaca;
+    }
+
+    :root[data-theme="high-contrast"] {
+      --bg: #000000;
+      --surface: #0a0a0a;
+      --surface-alt: #161616;
+      --border: #ffffff;
+      --text: #ffffff;
+      --muted: #e5e7eb;
+      --accent: #facc15;
+      --accent-hover: #fde047;
+      --accent-text: #000000;
+      --success: #4ade80;
+      --warn-bg: #3b2600;
+      --warn-border: #facc15;
+      --warn-text: #fef08a;
+      --danger-bg: #3b0000;
+      --danger-border: #f87171;
+      --danger-text: #ffffff;
+      --focus-ring: 0 0 0 3px #facc15;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { font-size: calc(16px * var(--font-scale)); }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -999px;
+      top: 0;
+      background: var(--accent);
+      color: var(--accent-text);
+      padding: 0.6rem 1rem;
+      z-index: 1000;
+      border-radius: 0 0 8px 0;
+      font-weight: 600;
+    }
+    .skip-link:focus { left: 0; }
+
+    :focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0.9rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 0.1rem 0 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .a11y-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.85rem;
+    }
+    .a11y-bar label { display: flex; align-items: center; gap: 0.35rem; color: var(--muted); }
+
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 1.25rem;
+      display: grid;
+      grid-template-columns: minmax(340px, 500px) 1fr;
+      gap: 1.25rem;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.15rem;
+      margin-bottom: 1rem;
+    }
+
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.05rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      text-align: center;
+      background: var(--surface-alt);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+    }
+
+    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; }
+    @media (max-width: 560px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+
+    input[type="text"], input[type="url"], input[type="number"], select {
+      width: 100%;
+      padding: 0.5rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    input[type="color"] {
+      width: 2.4rem;
+      height: 2.1rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      cursor: pointer;
+      padding: 2px;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+    button {
+      padding: 0.5rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.success {
+      background: var(--success);
+      border-color: var(--success);
+      color: #ffffff;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.small { padding: 0.25rem 0.5rem; font-size: 0.8rem; }
+
+    .field { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.6rem; }
+    .field label { font-size: 0.84rem; font-weight: 600; color: var(--muted); }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
+    .file-list, .match-list {
+      list-style: none;
+      margin: 0.65rem 0 0;
+      padding: 0;
+      max-height: 210px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+    .file-item, .match-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.45rem 0.6rem;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .match-item { align-items: flex-start; }
+    .match-item label { display: flex; gap: 0.5rem; align-items: flex-start; flex: 1; cursor: pointer; }
+    .match-meta { font-size: 0.76rem; color: var(--muted); }
+
+    .preset-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 0.75rem;
+    }
+    .preset-chip {
+      font-size: 0.8rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 999px;
+    }
+    .preset-chip.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+
+    .alert {
+      padding: 0.65rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin: 0.5rem 0;
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+    .alert.danger {
+      border-color: var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger-text);
+    }
+    .hidden { display: none !important; }
+
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .badge.ok { border-color: var(--success); color: var(--success); }
+    .badge.warn { border-color: var(--warn-border); color: var(--warn-text); background: var(--warn-bg); }
+
+    .preview-stage {
+      position: sticky;
+      top: 1rem;
+    }
+    .canvas-box {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 320px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 0.5rem;
+    }
+    .canvas-box img {
+      max-width: 100%;
+      max-height: 520px;
+      border-radius: 6px;
+      display: block;
+    }
+    .placeholder {
+      color: #94a3b8;
+      text-align: center;
+      padding: 2rem 1rem;
+      font-size: 0.92rem;
+    }
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-top: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .status-bar {
+      margin-top: 0.75rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .download-box {
+      margin-top: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    .download-box a {
+      display: inline-block;
+      padding: 0.5rem 0.9rem;
+      border-radius: 8px;
+      background: var(--success);
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .download-box a.secondary {
+      background: var(--accent);
+    }
+    .kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.76rem;
+      padding: 0.1rem 0.35rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--surface-alt);
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header>
+    <div class="brand">
+      <h1>Paper Animator</h1>
+      <p>Animate searched text across PDFs &amp; arXiv papers into MP4, GIF, or WebM</p>
+    </div>
+    <div class="a11y-bar" role="region" aria-label="Interface accessibility settings">
+      <label for="ui-theme">
+        Theme
+        <select id="ui-theme" aria-label="Interface color theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="high-contrast">High Contrast</option>
+        </select>
+      </label>
+      <label for="ui-scale">
+        Text Size
+        <select id="ui-scale" aria-label="Interface text scale">
+          <option value="0.9">90%</option>
+          <option value="1" selected>100%</option>
+          <option value="1.15">115%</option>
+          <option value="1.3">130%</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section aria-label="Configuration controls">
+      <!-- 1. PDF Sources -->
+      <div class="card">
+        <h2>1. PDF Documents or arXiv URL</h2>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop PDF files here or press Enter to browse">
+          <p style="margin:0 0 0.5rem;">Drag &amp; drop PDF files here, or</p>
+          <button type="button" id="btn-browse" class="primary">Browse PDFs</button>
+          <input type="file" id="pdf-input" accept=".pdf,application/pdf" multiple class="hidden" />
+        </div>
+
+        <div class="row" style="margin-top:0.7rem;">
+          <label for="url-input" class="hidden">PDF URL or arXiv ID</label>
+          <input type="text" id="url-input" placeholder="Paste arXiv ID (1706.03762) or PDF URL..." style="flex:1;" />
+          <button type="button" id="btn-fetch-url">Fetch PDF</button>
+        </div>
+
+        <ul id="file-list" class="file-list" aria-label="Loaded PDF files"></ul>
+      </div>
+
+      <!-- 2. Search & Match Curation -->
+      <div class="card">
+        <h2>
+          <span>2. Search &amp; Curate Matches</span>
+          <span id="match-count-badge" class="badge">0 matches</span>
+        </h2>
+        <div class="row">
+          <label for="search-text" class="hidden">Text to find</label>
+          <input type="text" id="search-text" placeholder="Word, phrase, or regex to highlight..." style="flex:1;" />
+          <button type="button" id="btn-search" class="primary">Find Matches</button>
+        </div>
+        <div class="row" style="margin-top:0.55rem;">
+          <label class="checkbox-label"><input type="checkbox" id="opt-whole-word" /> Whole word</label>
+          <label class="checkbox-label"><input type="checkbox" id="opt-case-sensitive" /> Case sensitive</label>
+          <label class="checkbox-label"><input type="checkbox" id="opt-regex" /> Regex</label>
+        </div>
+
+        <div id="search-warnings" class="alert hidden" role="alert"></div>
+
+        <div id="curation-controls" class="row hidden" style="margin-top:0.6rem; justify-content:space-between;">
+          <span style="font-size:0.82rem; color:var(--muted);">Uncheck noisy matches (headers, references):</span>
+          <div class="row">
+            <button type="button" id="btn-select-all" class="small">All</button>
+            <button type="button" id="btn-select-none" class="small">None</button>
+          </div>
+        </div>
+        <ul id="match-list" class="match-list" aria-label="Matched occurrences"></ul>
+      </div>
+
+      <!-- 3. Visual Style & Accessibility Presets -->
+      <div class="card">
+        <h2>
+          <span>3. Style &amp; Accessibility</span>
+          <span id="contrast-badge" class="badge ok" title="WCAG text/background contrast ratio">Contrast: —</span>
+        </h2>
+
+        <div id="preset-chips" class="preset-chips" role="group" aria-label="Accessible style presets"></div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="bg-color">Background</label>
+            <div class="row"><input type="color" id="bg-color" value="#f5ebd6" /><input type="text" id="bg-color-hex" value="#f5ebd6" aria-label="Background hex color" /></div>
+          </div>
+          <div class="field">
+            <label for="text-color">Text</label>
+            <div class="row"><input type="color" id="text-color" value="#1e293b" /><input type="text" id="text-color-hex" value="#1e293b" aria-label="Text hex color" /></div>
+          </div>
+          <div class="field">
+            <label for="hl-color">Highlight</label>
+            <div class="row"><input type="color" id="hl-color" value="#fde047" /><input type="text" id="hl-color-hex" value="#fde047" aria-label="Highlight hex color" /></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="orientation">Orientation</label>
+            <select id="orientation">
+              <option value="16:9">16:9 (Landscape)</option>
+              <option value="9:16">9:16 (Portrait)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="blur-type">Blur Effect</label>
+            <select id="blur-type">
+              <option value="None">None</option>
+              <option value="Radial (Center Clear)" selected>Radial (Center Clear)</option>
+              <option value="Gaussian">Gaussian</option>
+              <option value="Vertical">Vertical</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="blur-intensity">Blur Intensity</label>
+            <select id="blur-intensity">
+              <option value="Low">Low</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="High">High</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="zoom">Camera Zoom (<span id="zoom-val">4.0</span>x)</label>
+            <input type="range" id="zoom" min="1.5" max="8.0" step="0.25" value="4.0" />
+          </div>
+          <div class="field">
+            <label for="hl-size">Highlight Size (<span id="hl-size-val">1.0</span>x)</label>
+            <input type="range" id="hl-size" min="1.0" max="4.0" step="0.1" value="1.0" />
+          </div>
+          <div class="field">
+            <label for="hl-opacity">Highlight Opacity (<span id="hl-opacity-val">0.45</span>)</label>
+            <input type="range" id="hl-opacity" min="0.0" max="1.0" step="0.05" value="0.45" />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:0.3rem;">
+          <label class="checkbox-label"><input type="checkbox" id="opt-highlight" checked /> Highlight</label>
+          <label class="checkbox-label"><input type="checkbox" id="opt-paper" checked /> Paper Grain</label>
+          <label class="checkbox-label"><input type="checkbox" id="opt-chromatic" /> Chromatic</label>
+          <label class="checkbox-label"><input type="checkbox" id="opt-citation" /> Citation Badge</label>
+        </div>
+      </div>
+
+      <!-- 4. Timing, Motion & Export -->
+      <div class="card">
+        <h2>4. Timing, Motion &amp; Export</h2>
+        <div class="field">
+          <label for="wps">Speed: <span id="wps-val">2.0</span> cuts/sec (WPS)</label>
+          <input type="range" id="wps" min="0.5" max="12.0" step="0.25" value="2.0" />
+        </div>
+        <div id="photo-warning" class="alert hidden" role="alert"></div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="transition">Transition</label>
+            <select id="transition">
+              <option value="cut">Hard Cut</option>
+              <option value="crossfade">Crossfade (Softer)</option>
+              <option value="ken-burns">Ken Burns Zoom</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="output-format">Export Format</label>
+            <select id="output-format">
+              <option value="mp4">MP4 (H.264)</option>
+              <option value="gif">Animated GIF</option>
+              <option value="webm">WebM (VP8)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="subtitles">Captions</label>
+            <select id="subtitles">
+              <option value="">None</option>
+              <option value="srt">Export .SRT</option>
+              <option value="vtt">Export .VTT</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="hold-first">Hold First Cut (sec, optional)</label>
+            <input type="number" id="hold-first" min="0.1" step="0.1" placeholder="e.g. 1.2" />
+          </div>
+          <div class="field">
+            <label for="hold-last">Hold Last Cut (sec, optional)</label>
+            <input type="number" id="hold-last" min="0.1" step="0.1" placeholder="e.g. 1.5" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="audio-input">Transition Audio (optional .mp3 / .wav)</label>
+          <div class="row">
+            <input type="file" id="audio-input" accept=".mp3,.wav,.aac,.ogg,.m4a" style="flex:1;" />
+            <button type="button" id="btn-clear-audio" class="small">Clear</button>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:0.85rem;">
+          <button type="button" id="btn-preview" class="primary" style="flex:1;">Render Preview</button>
+          <button type="button" id="btn-export" class="success" style="flex:1;">Export Animation</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Preview & Output Stage -->
+    <aside class="preview-stage" aria-label="Live preview and downloads">
+      <div class="card">
+        <h2>
+          <span>Live Preview</span>
+          <span id="frame-counter" class="badge">0 / 0</span>
+        </h2>
+
+        <div class="canvas-box" id="canvas-box">
+          <img id="preview-img" class="hidden" alt="Preview of highlighted PDF match" />
+          <div id="preview-placeholder" class="placeholder">
+            Upload a PDF or fetch an arXiv paper, enter a search word, and click <strong>Render Preview</strong>.
+          </div>
+        </div>
+
+        <div class="player-controls">
+          <button type="button" id="btn-prev" aria-label="Previous frame (Left arrow)">Prev</button>
+          <button type="button" id="btn-play" class="primary" aria-label="Play or pause preview (Space)">Play</button>
+          <button type="button" id="btn-next" aria-label="Next frame (Right arrow)">Next</button>
+          <input type="range" id="scrubber" min="0" max="0" value="0" aria-label="Preview frame scrubber" style="flex:1;" />
+        </div>
+
+        <p id="frame-caption" style="font-size:0.84rem; color:var(--muted); margin:0.65rem 0 0;"></p>
+
+        <div id="render-warnings" class="alert hidden" role="alert"></div>
+
+        <div id="download-box" class="download-box hidden" aria-label="Download links"></div>
+
+        <div id="status-bar" class="status-bar" role="status" aria-live="polite">
+          Ready. Shortcuts: <span class="kbd">Space</span> Play/Pause, <span class="kbd">←</span>/<span class="kbd">→</span> Step frames.
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const state = {
+      sessionId: null,
+      files: [],
+      matches: [],
+      selectedIndices: new Set(),
+      previewFrames: [],
+      currentFrame: 0,
+      playing: false,
+      timer: null,
+      presets: {},
+      activePreset: "paper",
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function setStatus(msg) {
+      $("status-bar").textContent = msg;
+    }
+
+    function updatePhotosensitiveWarning() {
+      const wps = parseFloat($("wps").value);
+      $("wps-val").textContent = wps.toFixed(2).replace(/\.00$/, ".0");
+      const box = $("photo-warning");
+      if (wps > 3.0) {
+        box.textContent = `Rapid cut rate (${wps.toFixed(1)} cuts/sec > 3 Hz WCAG guideline). Consider <= 3.0 wps or Crossfade transition.`;
+        box.classList.remove("hidden");
+      } else {
+        box.classList.add("hidden");
+      }
+    }
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex.trim());
+      if (!m) return null;
+      return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+    }
+
+    function relLum([r, g, b]) {
+      const lin = (v) => {
+        const s = v / 255;
+        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    }
+
+    function updateContrastBadge() {
+      const bg = hexToRgb($("bg-color-hex").value);
+      const fg = hexToRgb($("text-color-hex").value);
+      const badge = $("contrast-badge");
+      if (!bg || !fg) return;
+      const l1 = Math.max(relLum(bg), relLum(fg));
+      const l2 = Math.min(relLum(bg), relLum(fg));
+      const ratio = (l1 + 0.05) / (l2 + 0.05);
+      const grade = ratio >= 7.0 ? "AAA" : (ratio >= 4.5 ? "AA" : "Low");
+      badge.textContent = `Contrast ${ratio.toFixed(1)}:1 (${grade})`;
+      badge.className = "badge " + (ratio >= 4.5 ? "ok" : "warn");
+    }
+
+    function syncColorPair(pickerId, textId) {
+      $(pickerId).addEventListener("input", () => {
+        $(textId).value = $(pickerId).value;
+        state.activePreset = null;
+        highlightActivePreset();
+        updateContrastBadge();
+      });
+      $(textId).addEventListener("change", () => {
+        if (/^#[0-9a-f]{6}$/i.test($(textId).value.trim())) {
+          $(pickerId).value = $(textId).value.trim();
+        }
+        state.activePreset = null;
+        highlightActivePreset();
+        updateContrastBadge();
+      });
+    }
+
+    function highlightActivePreset() {
+      document.querySelectorAll(".preset-chip").forEach((el) => {
+        el.classList.toggle("active", el.dataset.preset === state.activePreset);
+      });
+    }
+
+    function applyPreset(name) {
+      const p = state.presets[name];
+      if (!p) return;
+      state.activePreset = name;
+      if (p.bg_color) { $("bg-color").value = p.bg_color; $("bg-color-hex").value = p.bg_color; }
+      if (p.text_color) { $("text-color").value = p.text_color; $("text-color-hex").value = p.text_color; }
+      if (p.highlight_color) { $("hl-color").value = p.highlight_color; $("hl-color-hex").value = p.highlight_color; }
+      if (p.highlight_opacity != null) {
+        $("hl-opacity").value = p.highlight_opacity;
+        $("hl-opacity-val").textContent = Number(p.highlight_opacity).toFixed(2);
+      }
+      $("opt-highlight").checked = Boolean(p.highlight);
+      $("opt-paper").checked = Boolean(p.paper);
+      $("opt-chromatic").checked = Boolean(p.chromatic);
+      if (p.blur_type) $("blur-type").value = p.blur_type;
+      if (p.blur_intensity) $("blur-intensity").value = p.blur_intensity;
+      highlightActivePreset();
+      updateContrastBadge();
+    }
+
+    function renderFileList() {
+      const ul = $("file-list");
+      ul.innerHTML = "";
+      state.files.forEach((f, idx) => {
+        const li = document.createElement("li");
+        li.className = "file-item";
+        const span = document.createElement("span");
+        span.textContent = `${idx + 1}. ${f.name}`;
+        span.style.overflow = "hidden";
+        span.style.textOverflow = "ellipsis";
+        span.style.whiteSpace = "nowrap";
+
+        const btns = document.createElement("div");
+        btns.className = "row";
+
+        const up = document.createElement("button");
+        up.type = "button";
+        up.className = "small";
+        up.textContent = "↑";
+        up.setAttribute("aria-label", `Move ${f.name} up`);
+        up.disabled = idx === 0;
+        up.onclick = () => moveFile(idx, -1);
+
+        const down = document.createElement("button");
+        down.type = "button";
+        down.className = "small";
+        down.textContent = "↓";
+        down.setAttribute("aria-label", `Move ${f.name} down`);
+        down.disabled = idx === state.files.length - 1;
+        down.onclick = () => moveFile(idx, 1);
+
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "small";
+        rm.textContent = "✕";
+        rm.setAttribute("aria-label", `Remove ${f.name}`);
+        rm.onclick = () => removeFile(f.id);
+
+        btns.append(up, down, rm);
+        li.append(span, btns);
+        ul.appendChild(li);
+      });
+    }
+
+    async function moveFile(idx, delta) {
+      const next = idx + delta;
+      if (next < 0 || next >= state.files.length) return;
+      const copy = [...state.files];
+      [copy[idx], copy[next]] = [copy[next], copy[idx]];
+      const resp = await fetch(`/api/files/${state.sessionId}/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file_ids: copy.map((f) => f.id) }),
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        state.files = data.files;
+        renderFileList();
+      }
+    }
+
+    async function removeFile(fileId) {
+      const resp = await fetch(`/api/files/${state.sessionId}/${fileId}`, { method: "DELETE" });
+      const data = await resp.json();
+      if (resp.ok) {
+        state.files = data.files;
+        renderFileList();
+        setStatus("Removed PDF.");
+      }
+    }
+
+    async function uploadFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      const fd = new FormData();
+      for (const file of fileList) fd.append("files", file);
+      if (state.sessionId) fd.append("session_id", state.sessionId);
+
+      setStatus("Uploading PDF(s)...");
+      const resp = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(`Upload error: ${data.detail || resp.statusText}`);
+        return;
+      }
+      state.sessionId = data.session_id;
+      state.files = data.files;
+      renderFileList();
+      setStatus(`Loaded ${state.files.length} PDF(s).`);
+    }
+
+    async function fetchUrl() {
+      const url = $("url-input").value.trim();
+      if (!url) return;
+      setStatus(`Fetching ${url}...`);
+      const resp = await fetch("/api/fetch-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: state.sessionId, url }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(`Fetch error: ${data.detail || resp.statusText}`);
+        return;
+      }
+      state.sessionId = data.session_id;
+      state.files = data.files;
+      $("url-input").value = "";
+      renderFileList();
+      setStatus(`Fetched PDF (${state.files.length} total).`);
+    }
+
+    function renderMatchList() {
+      const ul = $("match-list");
+      ul.innerHTML = "";
+      $("match-count-badge").textContent = `${state.selectedIndices.size} / ${state.matches.length} selected`;
+      $("curation-controls").classList.toggle("hidden", state.matches.length === 0);
+
+      state.matches.forEach((m) => {
+        const li = document.createElement("li");
+        li.className = "match-item";
+        const label = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = state.selectedIndices.has(m.index);
+        cb.onchange = () => {
+          if (cb.checked) state.selectedIndices.add(m.index);
+          else state.selectedIndices.delete(m.index);
+          $("match-count-badge").textContent = `${state.selectedIndices.size} / ${state.matches.length} selected`;
+        };
+        const body = document.createElement("div");
+        const meta = document.createElement("div");
+        meta.className = "match-meta";
+        meta.textContent = `#${m.index} · ${m.file} · p. ${m.page}`;
+        const ctx = document.createElement("div");
+        ctx.textContent = m.context || "(no snippet)";
+        body.append(meta, ctx);
+        label.append(cb, body);
+        li.appendChild(label);
+        ul.appendChild(li);
+      });
+    }
+
+    async function searchMatches() {
+      const text = $("search-text").value.trim();
+      if (!state.sessionId || !state.files.length) {
+        setStatus("Please upload or fetch a PDF first.");
+        return;
+      }
+      if (!text) {
+        setStatus("Please enter text to search.");
+        return;
+      }
+      setStatus("Searching PDFs...");
+      const resp = await fetch("/api/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: state.sessionId,
+          text,
+          whole_word: $("opt-whole-word").checked,
+          case_sensitive: $("opt-case-sensitive").checked,
+          regex: $("opt-regex").checked,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(`Search error: ${data.detail || resp.statusText}`);
+        return;
+      }
+      state.matches = data.matches || [];
+      state.selectedIndices = new Set(state.matches.map((m) => m.index));
+      renderMatchList();
+
+      const warnEl = $("search-warnings");
+      if (data.warnings && data.warnings.length) {
+        warnEl.textContent = data.warnings.join(" ");
+        warnEl.classList.remove("hidden");
+      } else {
+        warnEl.classList.add("hidden");
+      }
+      setStatus(`Found ${data.total_matches} match(es).`);
+    }
+
+    function collectVisualPayload() {
+      return {
+        bg_color: $("bg-color-hex").value.trim() || null,
+        text_color: $("text-color-hex").value.trim() || null,
+        highlight: $("opt-highlight").checked,
+        highlight_color: $("hl-color-hex").value.trim() || null,
+        highlight_opacity: parseFloat($("hl-opacity").value),
+        size_multiplier: parseFloat($("hl-size").value),
+        zoom: parseFloat($("zoom").value),
+        orientation: $("orientation").value,
+        blur_type: $("blur-type").value,
+        blur_intensity: $("blur-intensity").value,
+        paper: $("opt-paper").checked,
+        chromatic: $("opt-chromatic").checked,
+        show_citation: $("opt-citation").checked,
+      };
+    }
+
+    function selectedIndicesOrNull() {
+      if (!state.matches.length) return null;
+      return Array.from(state.selectedIndices).sort((a, b) => a - b);
+    }
+
+    function showFrame(idx) {
+      if (!state.previewFrames.length) return;
+      state.currentFrame = (idx + state.previewFrames.length) % state.previewFrames.length;
+      const frame = state.previewFrames[state.currentFrame];
+      $("preview-img").src = frame.data_url;
+      $("preview-img").classList.remove("hidden");
+      $("preview-placeholder").classList.add("hidden");
+      $("scrubber").max = Math.max(0, state.previewFrames.length - 1);
+      $("scrubber").value = state.currentFrame;
+      $("frame-counter").textContent = `${state.currentFrame + 1} / ${state.previewFrames.length}`;
+      $("frame-caption").textContent = `[Match #${frame.index} · ${frame.file} p.${frame.page}] ${frame.context || ""}`;
+    }
+
+    function stopPlayback() {
+      state.playing = false;
+      if (state.timer) clearInterval(state.timer);
+      state.timer = null;
+      $("btn-play").textContent = "Play";
+    }
+
+    function togglePlayback() {
+      if (!state.previewFrames.length) return;
+      if (state.playing) {
+        stopPlayback();
+        return;
+      }
+      state.playing = true;
+      $("btn-play").textContent = "Pause";
+      const wps = Math.max(0.25, parseFloat($("wps").value) || 1.5);
+      state.timer = setInterval(() => showFrame(state.currentFrame + 1), Math.max(40, Math.round(1000 / wps)));
+    }
+
+    async function renderPreview() {
+      const text = $("search-text").value.trim();
+      if (!state.sessionId || !state.files.length) {
+        setStatus("Please upload or fetch a PDF first.");
+        return;
+      }
+      if (!text) {
+        setStatus("Please enter text to search.");
+        return;
+      }
+      stopPlayback();
+      setStatus("Rendering preview frames...");
+      const resp = await fetch("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: state.sessionId,
+          text,
+          whole_word: $("opt-whole-word").checked,
+          case_sensitive: $("opt-case-sensitive").checked,
+          regex: $("opt-regex").checked,
+          indices: selectedIndicesOrNull(),
+          limit: 16,
+          wps: parseFloat($("wps").value),
+          ...collectVisualPayload(),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(`Preview error: ${data.detail || resp.statusText}`);
+        return;
+      }
+      state.previewFrames = data.frames || [];
+      showFrame(0);
+      const warnBox = $("render-warnings");
+      if (data.warnings && data.warnings.length) {
+        warnBox.textContent = data.warnings.join(" ");
+        warnBox.classList.remove("hidden");
+      } else {
+        warnBox.classList.add("hidden");
+      }
+      setStatus(`Preview ready: ${state.previewFrames.length} of ${data.total_matches} match(es).`);
+    }
+
+    async function exportAnimation() {
+      const text = $("search-text").value.trim();
+      if (!state.sessionId || !state.files.length) {
+        setStatus("Please upload or fetch a PDF first.");
+        return;
+      }
+      if (!text) {
+        setStatus("Please enter text to search.");
+        return;
+      }
+      $("btn-export").disabled = true;
+      setStatus("Rendering full-resolution export...");
+      const holdFirst = parseFloat($("hold-first").value);
+      const holdLast = parseFloat($("hold-last").value);
+      try {
+        const resp = await fetch("/api/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: state.sessionId,
+            text,
+            whole_word: $("opt-whole-word").checked,
+            case_sensitive: $("opt-case-sensitive").checked,
+            regex: $("opt-regex").checked,
+            indices: selectedIndicesOrNull(),
+            wps: parseFloat($("wps").value),
+            hold_first: Number.isFinite(holdFirst) && holdFirst > 0 ? holdFirst : null,
+            hold_last: Number.isFinite(holdLast) && holdLast > 0 ? holdLast : null,
+            output_format: $("output-format").value,
+            transition: $("transition").value,
+            subtitles: $("subtitles").value || null,
+            ...collectVisualPayload(),
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          setStatus(`Export error: ${data.detail || resp.statusText}`);
+          return;
+        }
+        const dl = $("download-box");
+        dl.innerHTML = "";
+        const mainLink = document.createElement("a");
+        mainLink.href = data.download_url;
+        mainLink.download = data.filename;
+        mainLink.textContent = `Download ${data.format.toUpperCase()} (${data.frames} frames, ${data.duration_seconds}s)`;
+        dl.appendChild(mainLink);
+        if (data.subtitles_url) {
+          const subLink = document.createElement("a");
+          subLink.href = data.subtitles_url;
+          subLink.className = "secondary";
+          subLink.textContent = "Download Captions";
+          dl.appendChild(subLink);
+        }
+        dl.classList.remove("hidden");
+        setStatus(`Export complete: ${data.filename}`);
+      } finally {
+        $("btn-export").disabled = false;
+      }
+    }
+
+    async function init() {
+      $("ui-theme").addEventListener("change", (e) => {
+        document.documentElement.setAttribute("data-theme", e.target.value);
+      });
+      $("ui-scale").addEventListener("change", (e) => {
+        document.documentElement.style.setProperty("--font-scale", e.target.value);
+      });
+
+      const dz = $("dropzone");
+      $("btn-browse").onclick = () => $("pdf-input").click();
+      dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("pdf-input").click(); } });
+      dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+      dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+      dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("dragover"); uploadFiles(e.dataTransfer.files); });
+      $("pdf-input").addEventListener("change", (e) => uploadFiles(e.target.files));
+
+      $("btn-fetch-url").onclick = fetchUrl;
+      $("url-input").addEventListener("keydown", (e) => { if (e.key === "Enter") fetchUrl(); });
+      $("btn-search").onclick = searchMatches;
+      $("search-text").addEventListener("keydown", (e) => { if (e.key === "Enter") searchMatches(); });
+
+      $("btn-select-all").onclick = () => { state.selectedIndices = new Set(state.matches.map((m) => m.index)); renderMatchList(); };
+      $("btn-select-none").onclick = () => { state.selectedIndices.clear(); renderMatchList(); };
+
+      $("audio-input").addEventListener("change", async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const fd = new FormData();
+        fd.append("file", file);
+        if (state.sessionId) fd.append("session_id", state.sessionId);
+        const resp = await fetch("/api/upload-audio", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (resp.ok) {
+          state.sessionId = data.session_id;
+          setStatus(`Loaded transition audio: ${data.audio}`);
+        }
+      });
+      $("btn-clear-audio").onclick = async () => {
+        $("audio-input").value = "";
+        if (state.sessionId) await fetch(`/api/audio/${state.sessionId}`, { method: "DELETE" });
+        setStatus("Cleared transition audio.");
+      };
+
+      syncColorPair("bg-color", "bg-color-hex");
+      syncColorPair("text-color", "text-color-hex");
+      syncColorPair("hl-color", "hl-color-hex");
+
+      $("zoom").addEventListener("input", (e) => { $("zoom-val").textContent = Number(e.target.value).toFixed(2).replace(/\.00$/, ".0"); });
+      $("hl-size").addEventListener("input", (e) => { $("hl-size-val").textContent = Number(e.target.value).toFixed(1); });
+      $("hl-opacity").addEventListener("input", (e) => { $("hl-opacity-val").textContent = Number(e.target.value).toFixed(2); });
+      $("wps").addEventListener("input", () => {
+        updatePhotosensitiveWarning();
+        if (state.playing) { stopPlayback(); togglePlayback(); }
+      });
+
+      $("btn-preview").onclick = renderPreview;
+      $("btn-export").onclick = exportAnimation;
+      $("btn-play").onclick = togglePlayback;
+      $("btn-prev").onclick = () => { stopPlayback(); showFrame(state.currentFrame - 1); };
+      $("btn-next").onclick = () => { stopPlayback(); showFrame(state.currentFrame + 1); };
+      $("scrubber").addEventListener("input", (e) => { stopPlayback(); showFrame(parseInt(e.target.value, 10)); });
+
+      document.addEventListener("keydown", (e) => {
+        const tag = (e.target && e.target.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        if (e.code === "Space") { e.preventDefault(); togglePlayback(); }
+        else if (e.key === "ArrowRight") { stopPlayback(); showFrame(state.currentFrame + 1); }
+        else if (e.key === "ArrowLeft") { stopPlayback(); showFrame(state.currentFrame - 1); }
+      });
+
+      try {
+        const resp = await fetch("/api/presets");
+        const data = await resp.json();
+        state.presets = data.presets || {};
+        const container = $("preset-chips");
+        Object.entries(state.presets).forEach(([key, preset]) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "preset-chip";
+          btn.dataset.preset = key;
+          btn.textContent = preset.label || key;
+          btn.title = preset.description || "";
+          btn.onclick = () => applyPreset(key);
+          container.appendChild(btn);
+        });
+        if (state.presets.paper) applyPreset("paper");
+      } catch (e) {
+        console.warn("Could not load presets", e);
+      }
+
+      updatePhotosensitiveWarning();
+      updateContrastBadge();
+    }
+
+    init();
+  </script>
+</body>
+</html>
